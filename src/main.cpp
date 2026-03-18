@@ -83,7 +83,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty("config", &config);
 
     // Load the root QML file
-    const QUrl url(QStringLiteral("qrc:/Iapetus/qml/main.qml"));
+    const QUrl url(QStringLiteral("qrc:/qt/qml/Iapetus/qml/main.qml"));
     QObject::connect(
         &engine,
         &QQmlApplicationEngine::objectCreated,
