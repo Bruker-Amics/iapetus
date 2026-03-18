@@ -1,0 +1,93 @@
+#pragma once
+
+// BackendClient: REST + WebSocket client for the clymene Backend API.
+// Manages all communication with clymene on localhost:8100.
+// Emits Qt signals for each WebSocket event type so QML can bind directly.
+
+#include "Models.h"
+
+#include <QObject>
+#include <QString>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QNetworkAccessManager>
+#include <QTimer>
+
+#ifdef IAPETUS_HAS_WEBSOCKETS
+#include <QWebSocket>
+#endif
+
+class Config;
+
+class BackendClient : public QObject
+{
+    Q_OBJECT
+
+    Q_PROPERTY(bool connected READ isConnected NOTIFY backendConnected)
+    Q_PROPERTY(MethodListModel* methodsModel READ methodsModel CONSTANT)
+    Q_PROPERTY(HistoryListModel* historyModel READ historyModel CONSTANT)
+
+public:
+    explicit BackendClient(const Config &config, QObject *parent = nullptr);
+    ~BackendClient() override;
+
+    bool isConnected() const;
+
+    // REST API methods (called from QML)
+    Q_INVOKABLE void connectToBackend();
+    Q_INVOKABLE void triggerMeasurement(int methodId, int duration);
+    Q_INVOKABLE void resetFault();
+    Q_INVOKABLE void fetchHistory(const QVariantMap &params);
+    Q_INVOKABLE void fetchMeasurement(int id);
+    Q_INVOKABLE void fetchElementTrends(const QString &element, const QVariantMap &params);
+    Q_INVOKABLE void fetchStatistics(const QVariantMap &params);
+    Q_INVOKABLE void exportCsv(const QVariantMap &params, const QString &savePath);
+    Q_INVOKABLE void login(const QString &username, const QString &password);
+    Q_INVOKABLE void logout();
+
+signals:
+    // WebSocket event signals
+    void statusUpdated(const Status &status);
+    void measurementProgress(const Progress &progress);
+    void measurementComplete(const MeasurementResult &result);
+    void faultOccurred(const Fault &fault);
+    void logReceived(const LogEntry &entry);
+
+    // Connection state
+    void backendConnected(bool connected);
+
+    // Async response signals
+    void historyReady(const QVariantList &results);
+    void trendsReady(const QVariantList &points);
+    void statisticsReady(const Statistics &stats);
+
+    // Authentication signals
+    void loginResult(bool success, const QString &error);
+    void sessionExpired();
+
+private slots:
+    void onWebSocketConnected();
+    void onWebSocketDisconnected();
+    void onWebSocketTextMessage(const QString &message);
+    void onReconnectTimer();
+
+public:
+    MethodListModel *methodsModel() { return &m_methodsModel; }
+    HistoryListModel *historyModel() { return &m_historyModel; }
+
+private:
+    void setupWebSocket();
+    void handleWebSocketEvent(const QString &eventType, const QJsonObject &data);
+    QUrl buildUrl(const QString &path) const;
+
+    const Config &m_config;
+    QNetworkAccessManager m_networkManager;
+#ifdef IAPETUS_HAS_WEBSOCKETS
+    QWebSocket m_webSocket;
+#endif
+    QTimer m_reconnectTimer;
+    bool m_connected = false;
+    QString m_authToken; // JWT for compliance mode (in-memory only)
+    MethodListModel m_methodsModel;
+    HistoryListModel m_historyModel;
+};

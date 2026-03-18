@@ -1,0 +1,13 @@
+{
+  "backend": {
+    "host": "127.0.0.1",
+    "port": 8100,
+    "reconnectIntervalMs": 5000
+  },
+  "gui": {
+    "fullscreen": false,
+    "kiosk": false,
+    "theme": "dark",
+    "language": "en"
+  }
+}
