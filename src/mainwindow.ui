@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1024</width>
+    <height>768</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Iapetus – XRF Control Interface</string>
+  </property>
+  <widget class="QWidget" name="centralWidget">
+   <layout class="QVBoxLayout" name="mainLayout">
+    <!-- Connection bar -->
+    <item>
+     <layout class="QHBoxLayout" name="connectionLayout">
+      <item>
+       <widget class="QLabel" name="hostLabel">
+        <property name="text"><string>Host:</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLineEdit" name="hostLineEdit">
+        <property name="placeholderText"><string>localhost</string></property>
+        <property name="text"><string>localhost</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="portLabel">
+        <property name="text"><string>Port:</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QSpinBox" name="portSpinBox">
+        <property name="minimum"><number>1</number></property>
+        <property name="maximum"><number>65535</number></property>
+        <property name="value"><number>50051</number></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="connectButton">
+        <property name="text"><string>Connect</string></property>
+       </widget>
+      </item>
+      <item>
+       <spacer name="connectionSpacer">
+        <property name="orientation"><enum>Qt::Horizontal</enum></property>
+        <property name="sizeHint" stdset="0">
+         <size><width>40</width><height>20</height></size>
+        </property>
+       </spacer>
+      </item>
+      <item>
+       <widget class="QLabel" name="statusLabel">
+        <property name="text"><string>Disconnected</string></property>
+        <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+       </widget>
+      </item>
+     </layout>
+    </item>
+    <!-- Main splitter: left = parameters, right = spectrum + results -->
+    <item>
+     <widget class="QSplitter" name="mainSplitter">
+      <property name="orientation"><enum>Qt::Horizontal</enum></property>
+      <!-- Left panel: measurement parameters -->
+      <widget class="QGroupBox" name="paramsGroupBox">
+       <property name="title"><string>Measurement Parameters</string></property>
+       <layout class="QFormLayout" name="paramsFormLayout">
+        <item row="0" column="0">
+         <widget class="QLabel" name="sampleIdLabel">
+          <property name="text"><string>Sample ID:</string></property>
+         </widget>
+        </item>
+        <item row="0" column="1">
+         <widget class="QLineEdit" name="sampleIdLineEdit">
+          <property name="placeholderText"><string>Enter sample ID</string></property>
+         </widget>
+        </item>
+        <item row="1" column="0">
+         <widget class="QLabel" name="voltageLabel">
+          <property name="text"><string>Tube Voltage (kV):</string></property>
+         </widget>
+        </item>
+        <item row="1" column="1">
+         <widget class="QDoubleSpinBox" name="voltageSpinBox">
+          <property name="minimum"><double>0.0</double></property>
+          <property name="maximum"><double>50.0</double></property>
+          <property name="value"><double>30.0</double></property>
+          <property name="decimals"><number>1</number></property>
+         </widget>
+        </item>
+        <item row="2" column="0">
+         <widget class="QLabel" name="currentLabel">
+          <property name="text"><string>Tube Current (µA):</string></property>
+         </widget>
+        </item>
+        <item row="2" column="1">
+         <widget class="QDoubleSpinBox" name="currentSpinBox">
+          <property name="minimum"><double>0.0</double></property>
+          <property name="maximum"><double>2000.0</double></property>
+          <property name="value"><double>1000.0</double></property>
+          <property name="decimals"><number>0</number></property>
+         </widget>
+        </item>
+        <item row="3" column="0">
+         <widget class="QLabel" name="acquisitionTimeLabel">
+          <property name="text"><string>Acquisition Time (s):</string></property>
+         </widget>
+        </item>
+        <item row="3" column="1">
+         <widget class="QDoubleSpinBox" name="acquisitionTimeSpinBox">
+          <property name="minimum"><double>1.0</double></property>
+          <property name="maximum"><double>3600.0</double></property>
+          <property name="value"><double>30.0</double></property>
+          <property name="decimals"><number>0</number></property>
+         </widget>
+        </item>
+        <item row="4" column="0">
+         <widget class="QLabel" name="filterLabel">
+          <property name="text"><string>Filter:</string></property>
+         </widget>
+        </item>
+        <item row="4" column="1">
+         <layout class="QHBoxLayout" name="filterLayout">
+          <item>
+           <widget class="QComboBox" name="filterComboBox"/>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="autoFilterCheckBox">
+            <property name="text"><string>Auto</string></property>
+            <property name="checked"><bool>true</bool></property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item row="5" column="0" colspan="2">
+         <layout class="QHBoxLayout" name="measurementButtonsLayout">
+          <item>
+           <widget class="QPushButton" name="startMeasurementButton">
+            <property name="text"><string>Start Measurement</string></property>
+            <property name="enabled"><bool>false</bool></property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="stopMeasurementButton">
+            <property name="text"><string>Stop</string></property>
+            <property name="enabled"><bool>false</bool></property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+       </layout>
+      </widget>
+      <!-- Right panel: spectrum + results -->
+      <widget class="QWidget" name="rightPanel">
+       <layout class="QVBoxLayout" name="rightLayout">
+        <item>
+         <widget class="QGroupBox" name="spectrumGroupBox">
+          <property name="title"><string>Live Spectrum</string></property>
+          <layout class="QVBoxLayout" name="spectrumLayout">
+           <item>
+            <widget class="SpectrumWidget" name="spectrumWidget">
+             <property name="minimumHeight"><number>200</number></property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+        <item>
+         <widget class="QGroupBox" name="resultsGroupBox">
+          <property name="title"><string>Results</string></property>
+          <layout class="QVBoxLayout" name="resultsLayout">
+           <item>
+            <widget class="QTableWidget" name="resultsTable">
+             <property name="alternatingRowColors"><bool>true</bool></property>
+             <property name="selectionBehavior">
+              <enum>QAbstractItemView::SelectRows</enum>
+             </property>
+             <property name="editTriggers">
+              <set>QAbstractItemView::NoEditTriggers</set>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </widget>
+    </item>
+   </layout>
+  </widget>
+  <widget class="QMenuBar" name="menuBar">
+   <widget class="QMenu" name="menuFile">
+    <property name="title"><string>&amp;File</string></property>
+    <addaction name="actionExportResults"/>
+    <addaction name="separator"/>
+    <addaction name="actionQuit"/>
+   </widget>
+   <widget class="QMenu" name="menuHelp">
+    <property name="title"><string>&amp;Help</string></property>
+    <addaction name="actionAbout"/>
+   </widget>
+  </widget>
+  <widget class="QStatusBar" name="statusBar"/>
+  <action name="actionExportResults">
+   <property name="text"><string>&amp;Export Results…</string></property>
+  </action>
+  <action name="actionQuit">
+   <property name="text"><string>&amp;Quit</string></property>
+   <property name="shortcut"><string>Ctrl+Q</string></property>
+  </action>
+  <action name="actionAbout">
+   <property name="text"><string>&amp;About Iapetus</string></property>
+  </action>
+ </widget>
+ <customwidgets>
+  <customwidget>
+   <class>SpectrumWidget</class>
+   <extends>QWidget</extends>
+   <header>spectrumwidget.h</header>
+  </customwidget>
+ </customwidgets>
+ <resources/>
+ <connections/>
+</ui>

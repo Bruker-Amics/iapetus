@@ -1,0 +1,139 @@
+syntax = "proto3";
+
+package xrf;
+
+option java_multiple_files = true;
+option java_package = "com.bruker.amics.iapetus.xrf";
+option java_outer_classname = "XrfServiceProto";
+
+// ---------------------------------------------------------------------------
+// Common message types
+// ---------------------------------------------------------------------------
+
+// Current status of the XRF instrument.
+enum InstrumentStatus {
+  INSTRUMENT_STATUS_UNSPECIFIED = 0;
+  INSTRUMENT_STATUS_IDLE        = 1;
+  INSTRUMENT_STATUS_BUSY        = 2;
+  INSTRUMENT_STATUS_ERROR       = 3;
+  INSTRUMENT_STATUS_WARMING_UP  = 4;
+}
+
+// A single element result from an XRF measurement.
+message ElementResult {
+  string element_symbol = 1;   // e.g. "Fe", "Cu"
+  double concentration  = 2;   // mass fraction [0, 1]
+  double uncertainty    = 3;   // one-sigma uncertainty
+  string unit           = 4;   // e.g. "wt%", "ppm"
+}
+
+// Parameters for a measurement.
+message MeasurementParameters {
+  double  tube_voltage_kv    = 1;  // Tube high voltage in kV
+  double  tube_current_ua    = 2;  // Tube current in µA
+  double  acquisition_time_s = 3;  // Acquisition time in seconds
+  string  filter_name        = 4;  // Name of the selected filter
+  bool    auto_filter        = 5;  // Let the instrument choose the filter
+}
+
+// ---------------------------------------------------------------------------
+// Instrument control messages
+// ---------------------------------------------------------------------------
+
+message GetStatusRequest  {}
+message GetStatusResponse {
+  InstrumentStatus status  = 1;
+  string           message = 2;  // Human-readable status description
+}
+
+message StartMeasurementRequest {
+  string                sample_id = 1;
+  MeasurementParameters params    = 2;
+}
+
+message StartMeasurementResponse {
+  string measurement_id = 1;  // Unique ID for tracking this measurement
+  bool   success        = 2;
+  string error_message  = 3;
+}
+
+message StopMeasurementRequest {
+  string measurement_id = 1;
+}
+
+message StopMeasurementResponse {
+  bool   success       = 1;
+  string error_message = 2;
+}
+
+// ---------------------------------------------------------------------------
+// Results messages
+// ---------------------------------------------------------------------------
+
+message GetResultsRequest {
+  string measurement_id = 1;
+}
+
+message GetResultsResponse {
+  string                measurement_id = 1;
+  repeated ElementResult results       = 2;
+  bool                   is_complete   = 3;  // false while measurement is still running
+}
+
+// Server-side streaming: live spectrum updates during acquisition.
+message SpectrumUpdate {
+  string          measurement_id = 1;
+  repeated double counts         = 2;  // Raw counts per channel
+  double          elapsed_time_s = 3;  // Elapsed acquisition time
+  bool            is_final       = 4;  // True on the last update
+}
+
+// ---------------------------------------------------------------------------
+// Instrument configuration messages
+// ---------------------------------------------------------------------------
+
+message GetConfigRequest  {}
+message GetConfigResponse {
+  string           instrument_model   = 1;
+  string           firmware_version   = 2;
+  string           serial_number      = 3;
+  repeated string  filters            = 4;  // Available filter names
+  double           max_voltage_kv     = 5;
+  double           max_current_ua     = 6;
+}
+
+message SetConfigRequest {
+  MeasurementParameters default_params = 1;
+}
+
+message SetConfigResponse {
+  bool   success       = 1;
+  string error_message = 2;
+}
+
+// ---------------------------------------------------------------------------
+// XRF service definition
+// ---------------------------------------------------------------------------
+
+service XrfService {
+  // Query the current instrument status.
+  rpc GetStatus (GetStatusRequest) returns (GetStatusResponse);
+
+  // Retrieve static instrument configuration.
+  rpc GetConfig (GetConfigRequest) returns (GetConfigResponse);
+
+  // Update default measurement parameters.
+  rpc SetConfig (SetConfigRequest) returns (SetConfigResponse);
+
+  // Start a new measurement.
+  rpc StartMeasurement (StartMeasurementRequest) returns (StartMeasurementResponse);
+
+  // Stop a running measurement.
+  rpc StopMeasurement (StopMeasurementRequest) returns (StopMeasurementResponse);
+
+  // Retrieve results for a completed (or in-progress) measurement.
+  rpc GetResults (GetResultsRequest) returns (GetResultsResponse);
+
+  // Stream live spectrum updates from the instrument (server-side streaming).
+  rpc StreamSpectrum (StartMeasurementRequest) returns (stream SpectrumUpdate);
+}
