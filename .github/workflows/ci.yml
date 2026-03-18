@@ -1,0 +1,145 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "develop"]
+  pull_request:
+    branches: ["main", "develop"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Default to read-only for all jobs
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Linux build (Ubuntu + Qt6 + gRPC from system packages)
+  # ---------------------------------------------------------------------------
+  build-linux:
+    name: Linux (Ubuntu / Qt6)
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build \
+            qt6-base-dev \
+            libgrpc++-dev libprotobuf-dev protobuf-compiler-grpc \
+            libgtest-dev
+
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        working-directory: build
+        run: ctest --output-on-failure --no-header -j$(nproc)
+
+  # ---------------------------------------------------------------------------
+  # macOS build (Qt6 via Homebrew + gRPC via Homebrew)
+  # ---------------------------------------------------------------------------
+  build-macos:
+    name: macOS (Homebrew / Qt6)
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          brew update
+          brew install cmake ninja qt@6 grpc protobuf
+
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTS=ON \
+            -DCMAKE_PREFIX_PATH="$(brew --prefix qt@6);$(brew --prefix grpc);$(brew --prefix protobuf)"
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        working-directory: build
+        run: ctest --output-on-failure --no-header
+
+  # ---------------------------------------------------------------------------
+  # Windows build (Qt6 via aqtinstall + vcpkg gRPC)
+  # ---------------------------------------------------------------------------
+  build-windows:
+    name: Windows (MSVC / Qt6)
+    runs-on: windows-2022
+
+    env:
+      VCPKG_DEFAULT_TRIPLET: x64-windows
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v3
+        with:
+          version: "6.7.*"
+          arch: win64_msvc2019_64
+          cache: true
+
+      - name: Install gRPC + Protobuf via vcpkg
+        run: |
+          vcpkg install grpc protobuf --triplet x64-windows
+        shell: pwsh
+
+      - name: Configure
+        run: |
+          cmake -S . -B build `
+            -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DBUILD_TESTS=ON `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+        shell: pwsh
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+        shell: pwsh
+
+      - name: Test
+        working-directory: build
+        run: ctest -C Release --output-on-failure --no-header
+        shell: pwsh
+
+  # ---------------------------------------------------------------------------
+  # Proto lint – validate the .proto file with protoc
+  # ---------------------------------------------------------------------------
+  proto-lint:
+    name: Proto lint
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install protoc
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends protobuf-compiler
+
+      - name: Validate proto file
+        run: |
+          protoc --proto_path=proto proto/xrf_service.proto --descriptor_set_out=/dev/null
