@@ -90,8 +90,9 @@ void BackendClient::login(const QString &username, const QString &password)
 {
     // TODO: POST /api/v1/auth/login with JSON body.
     //       On success, store JWT in m_authToken (in-memory only, never written to disk).
-    //       Emit loginResult(true, "").
-    //       On failure, emit loginResult(false, errorMessage).
+    //       Parse response: { token, user: { username, role, display_name, must_change_password } }
+    //       Emit loginResult(true, "", username, role, displayName, mustChangePassword).
+    //       On failure, emit loginResult(false, errorMessage, "", "", "", false).
     Q_UNUSED(username)
     Q_UNUSED(password)
 }
@@ -101,6 +102,68 @@ void BackendClient::logout()
     // TODO: POST /api/v1/auth/logout.
     //       Clear m_authToken.
     m_authToken.clear();
+}
+
+void BackendClient::changePassword(const QString &currentPassword, const QString &newPassword)
+{
+    // TODO: POST /api/v1/auth/change-password with { current_password, new_password }
+    //       On success, emit passwordChanged(true, "").
+    //       On failure, emit passwordChanged(false, errorMessage).
+    Q_UNUSED(currentPassword)
+    Q_UNUSED(newPassword)
+}
+
+void BackendClient::fetchUsers()
+{
+    // TODO: GET /api/v1/users
+    //       Parse JSON array of user objects.
+    //       Emit usersReady(userList).
+}
+
+void BackendClient::createUser(const QString &username, const QString &displayName,
+                               const QString &role, const QString &password)
+{
+    // TODO: POST /api/v1/users with { username, display_name, role, password }
+    //       On success, emit userCreated(true, "").
+    //       On failure, emit userCreated(false, errorMessage).
+    Q_UNUSED(username)
+    Q_UNUSED(displayName)
+    Q_UNUSED(role)
+    Q_UNUSED(password)
+}
+
+void BackendClient::updateUser(const QString &username, const QVariantMap &changes)
+{
+    // TODO: PUT /api/v1/users/{username} with changes map
+    //       On success, emit userUpdated(true, "").
+    //       On failure, emit userUpdated(false, errorMessage).
+    Q_UNUSED(username)
+    Q_UNUSED(changes)
+}
+
+void BackendClient::unlockUser(const QString &username)
+{
+    // TODO: POST /api/v1/users/{username}/unlock
+    //       On success, emit userUnlocked(true, "").
+    //       On failure, emit userUnlocked(false, errorMessage).
+    Q_UNUSED(username)
+}
+
+void BackendClient::adminRecovery(const QString &recoveryKey, const QString &newPassword)
+{
+    // TODO: POST /api/v1/auth/admin-recovery with { recovery_key, new_password }
+    //       On success, emit adminRecoveryResult(true, "").
+    //       On failure, emit adminRecoveryResult(false, errorMessage).
+    Q_UNUSED(recoveryKey)
+    Q_UNUSED(newPassword)
+}
+
+void BackendClient::complianceReset(const QString &confirmation, const QString &password)
+{
+    // TODO: POST /api/v1/compliance/reset with { confirmation, password }
+    //       On success, emit complianceResetComplete().
+    Q_UNUSED(confirmation)
+    Q_UNUSED(password)
 }
 
 void BackendClient::setupWebSocket()

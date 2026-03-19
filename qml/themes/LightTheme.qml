@@ -1,7 +1,7 @@
+import QtQuick
+
 // LightTheme.qml -- Light color palette for iapetus.
 // Alternative theme for well-lit environments.
-
-import QtQuick
 
 QtObject {
     // Background colors

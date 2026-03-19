@@ -1,8 +1,10 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+
 // StatusIndicator.qml -- Green/amber/red connection status indicator.
 // Color-coded: green=connected, amber=warning, red=disconnected.
-
-import QtQuick
-import QtQuick.Layouts
 
 RowLayout {
     id: statusIndicator
@@ -10,6 +12,7 @@ RowLayout {
 
     property string label: ""
     property string state: "disconnected"  // "connected", "warning", "disconnected"
+    property color textColor: "#ffffff"
 
     Rectangle {
         width: 12
@@ -24,9 +27,9 @@ RowLayout {
         }
     }
 
-    Text {
+    Label {
         text: statusIndicator.label
         font.pixelSize: 12
-        color: "#ccc"
+        color: statusIndicator.textColor
     }
 }

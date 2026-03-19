@@ -45,6 +45,9 @@ DemoBackend::DemoBackend(QObject *parent)
     connect(&m_stateCycleTimer, &QTimer::timeout,
             this, &DemoBackend::onStateCycleTimer);
 
+    // Initialize demo user store
+    initDemoUsers();
+
     // Immediately emit connected state on construction
     QTimer::singleShot(100, this, [this]() {
         emit backendConnected(true);
@@ -62,8 +65,8 @@ DemoBackend::DemoBackend(QObject *parent)
         status.uptimeS = 0.0;
         emit statusUpdated(status);
 
-        // Start the state cycle timer for automatic demo cycling
-        m_stateCycleTimer.start();
+        // State cycle timer disabled: user controls measurements via UI buttons
+        // m_stateCycleTimer.start();
     });
 }
 
@@ -83,7 +86,6 @@ void DemoBackend::connectToBackend()
 void DemoBackend::triggerMeasurement(int methodId, int duration)
 {
     Q_UNUSED(methodId)
-
     // Emit MEASURING state
     Status status;
     status.state = QStringLiteral("MEASURING");
@@ -103,6 +105,10 @@ void DemoBackend::triggerMeasurement(int methodId, int duration)
 
 void DemoBackend::resetFault()
 {
+    // Stop any in-progress measurement
+    m_measurementTimer.stop();
+    m_measurementElapsed = 0;
+
     // Simulate fault reset: emit status with IDLE state
     Status status;
     status.state = QStringLiteral("IDLE");
@@ -155,15 +161,167 @@ void DemoBackend::exportCsv(const QVariantMap &params, const QString &savePath)
 
 void DemoBackend::login(const QString &username, const QString &password)
 {
-    Q_UNUSED(username)
     Q_UNUSED(password)
-    // Accept any credentials in demo mode
-    emit loginResult(true, QString());
+
+    // In demo mode, accept any credentials and derive role from username
+    QString role = QStringLiteral("operator");
+    QString displayName = username;
+
+    // Check demo user store for matching user
+    for (const auto &u : std::as_const(m_demoUsers)) {
+        QVariantMap user = u.toMap();
+        if (user.value(QStringLiteral("username")).toString() == username) {
+            role = user.value(QStringLiteral("role")).toString();
+            displayName = user.value(QStringLiteral("displayName")).toString();
+            break;
+        }
+    }
+
+    // Special role detection for well-known demo usernames
+    if (username.contains(QStringLiteral("admin"), Qt::CaseInsensitive)) {
+        role = QStringLiteral("administrator");
+    } else if (username.contains(QStringLiteral("analyst"), Qt::CaseInsensitive)) {
+        role = QStringLiteral("analyst");
+    }
+
+    emit loginResult(true, QString(), username, role, displayName, false);
 }
 
 void DemoBackend::logout()
 {
     // No-op in demo mode
+}
+
+void DemoBackend::changePassword(const QString &currentPassword, const QString &newPassword)
+{
+    Q_UNUSED(currentPassword)
+
+    // Validate password complexity
+    bool hasUpper = false, hasDigit = false, hasSpecial = false;
+    for (const QChar &ch : newPassword) {
+        if (ch.isUpper()) hasUpper = true;
+        else if (ch.isDigit()) hasDigit = true;
+        else if (!ch.isLetterOrNumber()) hasSpecial = true;
+    }
+
+    if (newPassword.length() < 8 || !hasUpper || !hasDigit || !hasSpecial) {
+        emit passwordChanged(false, QStringLiteral("Password does not meet complexity requirements"));
+        return;
+    }
+
+    emit passwordChanged(true, QString());
+}
+
+void DemoBackend::fetchUsers()
+{
+    emit usersReady(m_demoUsers);
+}
+
+void DemoBackend::createUser(const QString &username, const QString &displayName,
+                             const QString &role, const QString &password)
+{
+    Q_UNUSED(password)
+
+    // Check for duplicate username
+    for (const auto &u : std::as_const(m_demoUsers)) {
+        if (u.toMap().value(QStringLiteral("username")).toString() == username) {
+            emit userCreated(false, QStringLiteral("Username already exists"));
+            return;
+        }
+    }
+
+    QVariantMap user;
+    user[QStringLiteral("username")] = username;
+    user[QStringLiteral("displayName")] = displayName;
+    user[QStringLiteral("role")] = role;
+    user[QStringLiteral("status")] = QStringLiteral("active");
+    user[QStringLiteral("lastLogin")] = QString();
+    user[QStringLiteral("failedAttempts")] = 0;
+    m_demoUsers.append(user);
+
+    emit userCreated(true, QString());
+}
+
+void DemoBackend::updateUser(const QString &username, const QVariantMap &changes)
+{
+    for (int i = 0; i < m_demoUsers.size(); ++i) {
+        QVariantMap user = m_demoUsers[i].toMap();
+        if (user.value(QStringLiteral("username")).toString() == username) {
+            for (auto it = changes.constBegin(); it != changes.constEnd(); ++it) {
+                user[it.key()] = it.value();
+            }
+            m_demoUsers[i] = user;
+            emit userUpdated(true, QString());
+            return;
+        }
+    }
+    emit userUpdated(false, QStringLiteral("User not found"));
+}
+
+void DemoBackend::unlockUser(const QString &username)
+{
+    for (int i = 0; i < m_demoUsers.size(); ++i) {
+        QVariantMap user = m_demoUsers[i].toMap();
+        if (user.value(QStringLiteral("username")).toString() == username) {
+            user[QStringLiteral("status")] = QStringLiteral("active");
+            user[QStringLiteral("failedAttempts")] = 0;
+            m_demoUsers[i] = user;
+            emit userUnlocked(true, QString());
+            return;
+        }
+    }
+    emit userUnlocked(false, QStringLiteral("User not found"));
+}
+
+void DemoBackend::adminRecovery(const QString &recoveryKey, const QString &newPassword)
+{
+    Q_UNUSED(newPassword)
+
+    // In demo mode, accept the recovery key "DEMO-RECOVERY-KEY"
+    if (recoveryKey == QStringLiteral("DEMO-RECOVERY-KEY")) {
+        emit adminRecoveryResult(true, QString());
+    } else {
+        emit adminRecoveryResult(false, QStringLiteral("Invalid recovery key"));
+    }
+}
+
+void DemoBackend::complianceReset(const QString &confirmation, const QString &password)
+{
+    Q_UNUSED(password)
+
+    if (confirmation != QStringLiteral("RESET")) {
+        return; // Should not happen if UI validates
+    }
+
+    // Reset demo users to defaults
+    initDemoUsers();
+    emit complianceResetComplete();
+}
+
+void DemoBackend::initDemoUsers()
+{
+    m_demoUsers.clear();
+
+    auto makeUser = [](const QString &uname, const QString &dname,
+                       const QString &role, const QString &status) {
+        QVariantMap u;
+        u[QStringLiteral("username")] = uname;
+        u[QStringLiteral("displayName")] = dname;
+        u[QStringLiteral("role")] = role;
+        u[QStringLiteral("status")] = status;
+        u[QStringLiteral("lastLogin")] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+        u[QStringLiteral("failedAttempts")] = 0;
+        return QVariant::fromValue(u);
+    };
+
+    m_demoUsers = {
+        makeUser(QStringLiteral("admin"), QStringLiteral("Administrator"),
+                 QStringLiteral("administrator"), QStringLiteral("active")),
+        makeUser(QStringLiteral("operator1"), QStringLiteral("John Operator"),
+                 QStringLiteral("operator"), QStringLiteral("active")),
+        makeUser(QStringLiteral("analyst1"), QStringLiteral("Jane Analyst"),
+                 QStringLiteral("analyst"), QStringLiteral("locked")),
+    };
 }
 
 void DemoBackend::onMeasurementTick()
@@ -227,28 +385,46 @@ MeasurementResult DemoBackend::generateMockResult()
     result.timestamp = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
     result.methodName = QStringLiteral("Alloy_LE-FP");
     result.durationS = m_measurementTotal;
-    result.gradeName = QStringLiteral("SS 316");
-    result.gradeMatch = 95.0 + rng->bounded(5.0);
-    result.passFail = true;
+    result.gradeName = m_nextPassFail ? QStringLiteral("SS 316") : QStringLiteral("Unknown Alloy");
+    result.gradeMatch = m_nextPassFail ? (95.0 + rng->bounded(5.0)) : (60.0 + rng->bounded(20.0));
+    result.passFail = m_nextPassFail;
     result.triggerSource = QStringLiteral("MANUAL");
+    m_nextPassFail = !m_nextPassFail; // Alternate for next measurement
 
-    // Elements for SS316 stainless steel
-    auto makeElement = [](const QString &sym, double conc, double sd, const QString &unit) {
+    // Elements for SS316 stainless steel with specification limits
+    auto makeElement = [](const QString &sym, double conc, double sd, const QString &unit,
+                          double specMin, double specMax) {
         QVariantMap m;
         m[QStringLiteral("symbol")] = sym;
         m[QStringLiteral("concentration")] = conc;
         m[QStringLiteral("stdDev")] = sd;
         m[QStringLiteral("unit")] = unit;
+        m[QStringLiteral("specMin")] = specMin;
+        m[QStringLiteral("specMax")] = specMax;
         return QVariant::fromValue(m);
     };
 
+    // SS316 spec limits (ASTM A240): when passFail is false, push some elements out of spec
+    double feConc = 67.0 + rng->bounded(2.0) - 1.0;
+    double crConc = 17.0 + rng->bounded(1.0) - 0.5;
+    double niConc = 12.0 + rng->bounded(0.6) - 0.3;
+    double moConc = 2.5 + rng->bounded(0.4) - 0.2;
+    double mnConc = 1.0 + rng->bounded(0.2) - 0.1;
+    double siConc = 0.5 + rng->bounded(0.1) - 0.05;
+
+    if (!result.passFail) {
+        // Push Cr and Mo out of spec for FAIL results
+        crConc = 14.5 + rng->bounded(1.0);  // Below 16.0 min
+        moConc = 1.5 + rng->bounded(0.5);   // Below 2.0 min
+    }
+
     result.elements = {
-        makeElement(QStringLiteral("Fe"), 67.0 + rng->bounded(2.0) - 1.0, 0.26, QStringLiteral("%")),
-        makeElement(QStringLiteral("Cr"), 17.0 + rng->bounded(1.0) - 0.5, 0.15, QStringLiteral("%")),
-        makeElement(QStringLiteral("Ni"), 12.0 + rng->bounded(0.6) - 0.3, 0.12, QStringLiteral("%")),
-        makeElement(QStringLiteral("Mo"), 2.5 + rng->bounded(0.4) - 0.2, 0.08, QStringLiteral("%")),
-        makeElement(QStringLiteral("Mn"), 1.0 + rng->bounded(0.2) - 0.1, 0.05, QStringLiteral("%")),
-        makeElement(QStringLiteral("Si"), 0.5 + rng->bounded(0.1) - 0.05, 0.03, QStringLiteral("%")),
+        makeElement(QStringLiteral("Fe"), feConc, 0.26, QStringLiteral("%"), 62.0, 72.0),
+        makeElement(QStringLiteral("Cr"), crConc, 0.15, QStringLiteral("%"), 16.0, 18.0),
+        makeElement(QStringLiteral("Ni"), niConc, 0.12, QStringLiteral("%"), 10.0, 14.0),
+        makeElement(QStringLiteral("Mo"), moConc, 0.08, QStringLiteral("%"), 2.0, 3.0),
+        makeElement(QStringLiteral("Mn"), mnConc, 0.05, QStringLiteral("%"), 0.0, 2.0),
+        makeElement(QStringLiteral("Si"), siConc, 0.03, QStringLiteral("%"), 0.0, 0.75),
     };
 
     // Spectrum data

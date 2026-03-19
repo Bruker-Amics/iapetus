@@ -1,0 +1,3 @@
+module themes
+DarkTheme 1.0 DarkTheme.qml
+LightTheme 1.0 LightTheme.qml

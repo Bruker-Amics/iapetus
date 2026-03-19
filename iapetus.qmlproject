@@ -1,0 +1,46 @@
+import QmlProject
+
+Project {
+    mainFile: "qml/main.qml"
+    mainUiFile: "qml/main.qml"
+
+    qt6Project: true
+    widgetApp: false
+
+    QmlFiles {
+        directory: "qml"
+    }
+
+    QmlFiles {
+        directory: "qml/controls"
+    }
+
+    QmlFiles {
+        directory: "qml/dialogs"
+    }
+
+    QmlFiles {
+        directory: "qml/themes"
+    }
+
+    JavaScriptFiles {
+        directory: "qml"
+    }
+
+    ImageFiles {
+        directory: "resources/icons"
+    }
+
+    Files {
+        directory: "resources"
+        filter: "*.json"
+    }
+
+    Environment {
+        QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT: "1"
+        QT_AUTO_SCREEN_SCALE_FACTOR: "1"
+        QT_LOGGING_RULES: "qt.qml.connections=false"
+    }
+
+    importPaths: [ "qml" ]
+}

@@ -38,6 +38,16 @@ public:
     Q_INVOKABLE void login(const QString &username, const QString &password);
     Q_INVOKABLE void logout();
 
+    // Compliance / user management methods
+    Q_INVOKABLE void changePassword(const QString &currentPassword, const QString &newPassword);
+    Q_INVOKABLE void fetchUsers();
+    Q_INVOKABLE void createUser(const QString &username, const QString &displayName,
+                                const QString &role, const QString &password);
+    Q_INVOKABLE void updateUser(const QString &username, const QVariantMap &changes);
+    Q_INVOKABLE void unlockUser(const QString &username);
+    Q_INVOKABLE void adminRecovery(const QString &recoveryKey, const QString &newPassword);
+    Q_INVOKABLE void complianceReset(const QString &confirmation, const QString &password);
+
 signals:
     // Same signals as BackendClient
     void statusUpdated(const Status &status);
@@ -49,8 +59,19 @@ signals:
     void historyReady(const QVariantList &results);
     void trendsReady(const QVariantList &points);
     void statisticsReady(const Statistics &stats);
-    void loginResult(bool success, const QString &error);
+    void loginResult(bool success, const QString &error,
+                     const QString &username, const QString &role,
+                     const QString &displayName, bool mustChangePassword);
     void sessionExpired();
+
+    // User management signals
+    void passwordChanged(bool success, const QString &error);
+    void usersReady(const QVariantList &users);
+    void userCreated(bool success, const QString &error);
+    void userUpdated(bool success, const QString &error);
+    void userUnlocked(bool success, const QString &error);
+    void adminRecoveryResult(bool success, const QString &error);
+    void complianceResetComplete();
 
 public:
     MethodListModel *methodsModel() { return &m_methodsModel; }
@@ -74,6 +95,11 @@ private:
     int m_measurementTotal = 10;
     int m_nextMeasurementId = 1;
     int m_cycleState = 0;
+    bool m_nextPassFail = true; // Alternates each measurement
     MethodListModel m_methodsModel;
     HistoryListModel m_historyModel;
+
+    // Demo user store (in-memory)
+    QVariantList m_demoUsers;
+    void initDemoUsers();
 };

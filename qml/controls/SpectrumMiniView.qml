@@ -1,13 +1,15 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+
 // SpectrumMiniView.qml -- Small spectrum preview widget.
 // Shows a compact view of the last measurement spectrum.
 // Tap to open the full spectrum viewer tab.
 
-import QtQuick
-
 Rectangle {
     id: spectrumMiniView
-    color: "#1a1a2e"
-    border.color: "#444"
+    color: Material.dialogColor
+    border.color: Material.dividerColor
     radius: 4
 
     // Accept spectrum data (a QVariantMap with counts, slope, intercept)
@@ -16,7 +18,7 @@ Rectangle {
     Label {
         anchors.centerIn: parent
         text: "Spectrum Preview"
-        color: "#666"
+        opacity: 0.5
         visible: !spectrumData
     }
 

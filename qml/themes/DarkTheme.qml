@@ -1,7 +1,7 @@
+import QtQuick
+
 // DarkTheme.qml -- Dark color palette for iapetus.
 // Default theme. Optimized for industrial touchscreen readability.
-
-import QtQuick
 
 QtObject {
     // Background colors

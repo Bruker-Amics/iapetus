@@ -45,6 +45,16 @@ public:
     Q_INVOKABLE void login(const QString &username, const QString &password);
     Q_INVOKABLE void logout();
 
+    // Compliance / user management methods
+    Q_INVOKABLE void changePassword(const QString &currentPassword, const QString &newPassword);
+    Q_INVOKABLE void fetchUsers();
+    Q_INVOKABLE void createUser(const QString &username, const QString &displayName,
+                                const QString &role, const QString &password);
+    Q_INVOKABLE void updateUser(const QString &username, const QVariantMap &changes);
+    Q_INVOKABLE void unlockUser(const QString &username);
+    Q_INVOKABLE void adminRecovery(const QString &recoveryKey, const QString &newPassword);
+    Q_INVOKABLE void complianceReset(const QString &confirmation, const QString &password);
+
 signals:
     // WebSocket event signals
     void statusUpdated(const Status &status);
@@ -62,8 +72,19 @@ signals:
     void statisticsReady(const Statistics &stats);
 
     // Authentication signals
-    void loginResult(bool success, const QString &error);
+    void loginResult(bool success, const QString &error,
+                     const QString &username, const QString &role,
+                     const QString &displayName, bool mustChangePassword);
     void sessionExpired();
+
+    // User management signals
+    void passwordChanged(bool success, const QString &error);
+    void usersReady(const QVariantList &users);
+    void userCreated(bool success, const QString &error);
+    void userUpdated(bool success, const QString &error);
+    void userUnlocked(bool success, const QString &error);
+    void adminRecoveryResult(bool success, const QString &error);
+    void complianceResetComplete();
 
 private slots:
     void onWebSocketConnected();

@@ -1,85 +1,641 @@
-// TrendsTab.qml -- Element trends, grade match statistics, and summary charts.
-// Line chart for element concentration over time; scatter plot for grade match.
-
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "controls"
+import "dialogs"
 
-Item {
+// TrendsTab.qml -- Element trends, grade match statistics, and summary charts.
+
+Rectangle {
     id: trendsTab
+    color: "transparent"
+    width: 1024   // Designer default; overridden by parent layout at runtime
+    height: 768
+
+    // Designer-safe root: resolves to ApplicationWindow at runtime,
+    // provides sensible defaults when opened standalone in Qt Design Studio
+    readonly property var root: ApplicationWindow.window || _dsDefaults
+    QtObject {
+        id: _dsDefaults
+        property var elementColorMap: ({})
+        property bool demoMode: true
+        property bool testPassFail: true
+        property bool darkMode: true
+    }
+
+    property var selectedElements: []
+
+    function getElementColor(symbol) {
+        return root.elementColorMap[symbol] || "#ffffff"
+    }
+
+    // --- Chart display options ---
+    property bool showMinMax: true
+    property bool showPoints: false     // false = lines, true = points
+    property bool showPassFailBar: false
+
+    // --- Trend data ---
+    // { "Fe": [{x, y, sd, passFail, measurementId, methodName, gradeName, gradeMatch, tsLabel}...] }
+    property var trendData: ({})
+    // Spec limits per element: { "Fe": {min: 65, max: 70}, ... }
+    property var specLimits: ({})
+    // Flat list of {x, passFail} for bar chart (one per measurement point index)
+    property var passFailData: []
+    // Time axis labels: [{x, label}]  (x is point index)
+    property var timeLabels: []
+    // Total number of data points
+    property int pointCount: 0
+
+    // --- Tooltip state ---
+    property int hoveredIndex: -1
+
+    function generateDemoTrends() {
+        var data = {}
+        var bases = {"Fe":67,"Cr":17,"Ni":12,"Mo":2.5,"Cu":0.3,"Ti":0.1,"Mn":1.0,"Si":0.5}
+        var limits = {"Fe":{min:65,max:70},"Cr":{min:15,max:20},"Ni":{min:10,max:14},
+                      "Mo":{min:1.5,max:3.5},"Cu":{min:0.1,max:0.6},"Ti":{min:0.0,max:0.3},
+                      "Mn":{min:0.5,max:1.5},"Si":{min:0.2,max:0.8}}
+
+        var now = new Date()
+        var numPoints = 168  // one week of hourly measurements
+        var pfData = []
+        var labels = []
+        var methods = ["Alloy", "Mining", "Soil"]
+        var grades = ["316L", "304", "A36", "C1018"]
+
+        // Pre-compute time labels
+        for (var t = 0; t < numPoints; t++) {
+            var d = new Date(now.getTime() - (numPoints - t) * 3600000)
+            // Major tick every 24 hours (once per day)
+            if (t % 24 === 0) {
+                var months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
+                labels.push({x: t, label: months[d.getMonth()] + " " + d.getDate(), major: true})
+            }
+            // Minor tick every 6 hours
+            else if (t % 6 === 0) {
+                var hh = d.getHours()
+                labels.push({x: t, label: (hh < 10 ? "0" : "") + hh + ":00", major: false})
+            }
+        }
+
+        for (var i = 0; i < selectedElements.length; i++) {
+            var sym = selectedElements[i]
+            var base = bases[sym] || 1.0
+            var lim = limits[sym] || {min: base * 0.9, max: base * 1.1}
+            var points = []
+            for (var j = 0; j < numPoints; j++) {
+                var ts = new Date(now.getTime() - (numPoints - j) * 3600000)
+                var conc = base + 2.0 * Math.sin(2 * Math.PI * j / 24) + (Math.random() - 0.5)
+                var sd = 0.1 + Math.random() * 0.3
+                var pf = conc >= lim.min && conc <= lim.max
+                var method = methods[j % methods.length]
+                var grade = grades[j % grades.length]
+                var hh2 = ts.getHours()
+                var mm = ts.getMinutes()
+                var tsStr = ts.getFullYear() + "-" +
+                    ((ts.getMonth()+1) < 10 ? "0" : "") + (ts.getMonth()+1) + "-" +
+                    (ts.getDate() < 10 ? "0" : "") + ts.getDate() + " " +
+                    (hh2 < 10 ? "0" : "") + hh2 + ":" +
+                    (mm < 10 ? "0" : "") + mm
+                points.push({
+                    x: j,
+                    y: conc,
+                    sd: sd,
+                    passFail: pf,
+                    measurementId: j + 1,
+                    methodName: method,
+                    gradeName: grade,
+                    gradeMatch: 80 + Math.random() * 20,
+                    tsLabel: tsStr
+                })
+            }
+            data[sym] = points
+        }
+
+        // Build unified pass/fail list
+        var firstSym = selectedElements[0]
+        if (data[firstSym]) {
+            for (var k = 0; k < data[firstSym].length; k++) {
+                var allPass = true
+                for (var ei = 0; ei < selectedElements.length; ei++) {
+                    var s = selectedElements[ei]
+                    if (data[s] && data[s][k] && !data[s][k].passFail) {
+                        allPass = false; break
+                    }
+                }
+                pfData.push({x: k, passFail: allPass})
+            }
+        }
+
+        specLimits = limits
+        passFailData = pfData
+        timeLabels = labels
+        pointCount = numPoints
+        trendData = data
+        trendChart.requestPaint()
+        if (showPassFailBar) passFailCanvas.requestPaint()
+    }
+
+    onSelectedElementsChanged: {
+        if (root.demoMode && selectedElements.length > 0) generateDemoTrends()
+        else { trendData = {}; passFailData = []; trendChart.requestPaint() }
+    }
+
+    // Auto-populate demo data on load
+    Component.onCompleted: {
+        if (root.demoMode) {
+            var demo = ["Fe", "Cr", "Ni", "Mo"]
+            var colors = Object.assign({}, root.elementColorMap)
+            var pal = ["#4fc3f7", "#ff7043", "#66bb6a", "#ab47bc"]
+            for (var i = 0; i < demo.length; i++) {
+                if (!colors[demo[i]]) colors[demo[i]] = pal[i]
+            }
+            root.elementColorMap = colors
+            selectedElements = demo
+        }
+    }
+
+    // Demo statistics
+    property int demoTotal: root.demoMode ? 500 : 0
+    property int demoPass: root.demoMode ? 475 : 0
+    property int demoFail: root.demoMode ? 25 : 0
+
+    PeriodicTableDialog {
+        id: ptDialog
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        selectedElements: trendsTab.selectedElements
+        elementColors: root.elementColorMap
+        onAccepted: {
+            trendsTab.selectedElements = ptDialog.selectedElements
+            root.elementColorMap = ptDialog.elementColors
+        }
+    }
 
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 16
         spacing: 8
 
-        // Controls: element selector, time range
+        // Controls row
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
 
-            Label { text: "Element:" }
-            ComboBox {
-                id: elementSelector
-                model: ["Fe", "Cr", "Ni", "Mo", "Cu", "Zn", "Ti", "Mn"]
-                Layout.preferredWidth: 120
-                onCurrentTextChanged: {
-                    // TODO: Call backend.fetchElementTrends() with selected element
-                }
+            Button {
+                text: "Select Elements..."
+                onClicked: ptDialog.open()
+                implicitHeight: 40
+                flat: true
+            }
+
+            Label {
+                text: selectedElements.length > 0
+                      ? selectedElements.length + " element" + (selectedElements.length !== 1 ? "s" : "")
+                      : "No elements selected"
+                opacity: 0.6
             }
 
             Item { Layout.fillWidth: true }
+
+            // Display options
+            Button {
+                text: showMinMax ? "Hide Limits" : "Show Limits"
+                implicitHeight: 36; flat: true
+                onClicked: { showMinMax = !showMinMax; trendChart.requestPaint() }
+            }
+            Button {
+                text: showPoints ? "Lines" : "Points"
+                implicitHeight: 36; flat: true
+                onClicked: { showPoints = !showPoints; trendChart.requestPaint() }
+            }
+            Button {
+                text: showPassFailBar ? "Hide P/F" : "Show P/F"
+                implicitHeight: 36; flat: true
+                onClicked: {
+                    showPassFailBar = !showPassFailBar
+                    trendChart.requestPaint()
+                    passFailCanvas.requestPaint()
+                }
+            }
+
+            Button {
+                text: "Filters..."
+                implicitHeight: 40; flat: true
+                onClicked: trendsFilterDialog.open()
+            }
 
             Label { text: "Time range:" }
             ComboBox {
                 id: timeRange
                 model: ["Last Hour", "Last Shift", "Last Day", "Last Week", "Custom"]
                 Layout.preferredWidth: 150
+                implicitHeight: 40
             }
         }
 
-        // Element trend chart: concentration over time with std. dev. band
-        // TODO: Replace with Qt Charts ChartView
+        // Element legend
+        Flow {
+            Layout.fillWidth: true
+            Layout.preferredHeight: selectedElements.length > 0 ? implicitHeight : 0
+            spacing: 6
+            visible: selectedElements.length > 0
+
+            Repeater {
+                model: trendsTab.selectedElements
+                Rectangle {
+                    width: lgRow.implicitWidth + 16; height: 28; radius: 14
+                    color: Material.dialogColor; border.color: Material.dividerColor
+                    RowLayout {
+                        id: lgRow; anchors.centerIn: parent; spacing: 6
+                        Rectangle { width: 14; height: 14; radius: 7; color: trendsTab.getElementColor(modelData) }
+                        Label { text: modelData; font.pixelSize: 13; font.bold: true }
+                        Label {
+                            text: "\u00d7"; font.pixelSize: 16; opacity: rmArea.containsMouse ? 1.0 : 0.4
+                            MouseArea {
+                                id: rmArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    var arr = trendsTab.selectedElements.slice()
+                                    arr.splice(arr.indexOf(modelData), 1)
+                                    trendsTab.selectedElements = arr
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Trend chart (Canvas-rendered)
         Rectangle {
+            id: chartContainer
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 200
-            color: "#1a1a2e"
-            border.color: "#444"
+            color: Material.dialogColor
+            border.color: Material.dividerColor
             radius: 4
+            clip: true
 
-            Label {
-                anchors.centerIn: parent
-                text: "Element Trend Chart\n(Concentration vs. Time with Std. Dev. Band)"
-                horizontalAlignment: Text.AlignHCenter
-                color: "#888"
+            // Chart layout margins
+            readonly property int lm: 55   // left margin for Y labels
+            readonly property int rm: 12   // right margin
+            readonly property int topM: 12  // top margin
+            readonly property int botM: 50  // bottom margin for time axis
+
+            Canvas {
+                id: trendChart
+                anchors.fill: parent
+                anchors.margins: 8
+
+                Component.onCompleted: requestPaint()
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+
+                onPaint: {
+                    var ctx = getContext("2d")
+                    var w = width, h = height
+                    if (w <= 0 || h <= 0) return
+                    ctx.clearRect(0, 0, w, h)
+
+                    var lm = chartContainer.lm
+                    var rm = chartContainer.rm
+                    var tm = chartContainer.topM
+                    var bm = chartContainer.botM
+                    var plotW = w - lm - rm
+                    var plotH = h - tm - bm
+                    if (plotW <= 0 || plotH <= 0) return
+
+                    var nPts = trendsTab.pointCount
+
+                    if (nPts === 0 || Object.keys(trendsTab.trendData).length === 0) {
+                        ctx.fillStyle = Material.theme === Material.Dark ? "#666666" : "#999999"
+                        ctx.font = "14px sans-serif"
+                        ctx.textAlign = "center"
+                        ctx.fillText("Select elements to plot trends", w / 2, h / 2)
+                        return
+                    }
+
+                    // Helper: index to pixel X
+                    function ixToX(ix) {
+                        return lm + (ix / (nPts - 1)) * plotW
+                    }
+                    // Helper: value to pixel Y
+                    function valToY(v) {
+                        return tm + plotH - ((v - yMin) / (yMax - yMin)) * plotH
+                    }
+
+                    // Find Y range across all series
+                    var yMin = Infinity, yMax = -Infinity
+                    var elems = trendsTab.selectedElements
+                    for (var e = 0; e < elems.length; e++) {
+                        var pts = trendsTab.trendData[elems[e]]
+                        if (!pts) continue
+                        for (var p = 0; p < pts.length; p++) {
+                            var lo = pts[p].y - pts[p].sd
+                            var hi = pts[p].y + pts[p].sd
+                            if (lo < yMin) yMin = lo
+                            if (hi > yMax) yMax = hi
+                        }
+                        if (trendsTab.showMinMax) {
+                            var lims = trendsTab.specLimits[elems[e]]
+                            if (lims) {
+                                if (lims.min < yMin) yMin = lims.min
+                                if (lims.max > yMax) yMax = lims.max
+                            }
+                        }
+                    }
+                    var yPad = (yMax - yMin) * 0.1
+                    yMin -= yPad; yMax += yPad
+                    if (yMin === yMax) { yMin -= 1; yMax += 1 }
+
+                    // Clip to plot area
+                    ctx.save()
+                    ctx.beginPath()
+                    ctx.rect(lm, tm, plotW, plotH)
+                    ctx.clip()
+
+                    // Grid lines
+                    var numGrid = 5
+                    ctx.strokeStyle = Material.theme === Material.Dark ? "#333333" : "#dddddd"
+                    ctx.lineWidth = 0.5
+                    for (var g = 0; g <= numGrid; g++) {
+                        var gy = tm + plotH - (g / numGrid) * plotH
+                        ctx.beginPath(); ctx.moveTo(lm, gy); ctx.lineTo(lm + plotW, gy); ctx.stroke()
+                    }
+
+                    // Min/Max spec limit lines (dashed)
+                    if (trendsTab.showMinMax) {
+                        for (var mi = 0; mi < elems.length; mi++) {
+                            var mSym = elems[mi]
+                            var mLim = trendsTab.specLimits[mSym]
+                            if (!mLim) continue
+                            var mCol = trendsTab.getElementColor(mSym)
+
+                            ctx.strokeStyle = mCol
+                            ctx.lineWidth = 1.5
+                            ctx.globalAlpha = 0.5
+                            // Dashed line via manual segments
+                            var dashLen = 6, gapLen = 4
+                            var minPy = valToY(mLim.min)
+                            var maxPy = valToY(mLim.max)
+                            drawDashedLine(ctx, lm, minPy, lm + plotW, minPy, dashLen, gapLen)
+                            drawDashedLine(ctx, lm, maxPy, lm + plotW, maxPy, dashLen, gapLen)
+                            ctx.globalAlpha = 1.0
+
+                            // Labels
+                            ctx.fillStyle = mCol
+                            ctx.font = "9px monospace"
+                            ctx.textAlign = "left"
+                            ctx.fillText(mSym + " min", lm + 4, minPy - 3)
+                            ctx.fillText(mSym + " max", lm + 4, maxPy - 3)
+                        }
+                    }
+
+                    // Plot each element series
+                    for (var ei = 0; ei < elems.length; ei++) {
+                        var sym = elems[ei]
+                        var data = trendsTab.trendData[sym]
+                        if (!data || data.length === 0) continue
+                        var col = trendsTab.getElementColor(sym)
+                        var colObj = Qt.color(col)
+
+                        // Std dev band
+                        ctx.fillStyle = Qt.rgba(colObj.r, colObj.g, colObj.b, 0.1)
+                        ctx.beginPath()
+                        for (var i = 0; i < data.length; i++) {
+                            var bx = ixToX(data[i].x)
+                            var by = valToY(data[i].y + data[i].sd)
+                            if (i === 0) ctx.moveTo(bx, by); else ctx.lineTo(bx, by)
+                        }
+                        for (var i2 = data.length - 1; i2 >= 0; i2--) {
+                            ctx.lineTo(ixToX(data[i2].x), valToY(data[i2].y - data[i2].sd))
+                        }
+                        ctx.closePath(); ctx.fill()
+
+                        if (trendsTab.showPoints) {
+                            // Points mode
+                            ctx.fillStyle = col
+                            for (var jp = 0; jp < data.length; jp++) {
+                                var px = ixToX(data[jp].x)
+                                var py = valToY(data[jp].y)
+                                ctx.fillRect(px - 2, py - 2, 4, 4)
+                            }
+                        } else {
+                            // Line mode
+                            ctx.strokeStyle = col
+                            ctx.lineWidth = 2
+                            ctx.beginPath()
+                            for (var j = 0; j < data.length; j++) {
+                                var lx = ixToX(data[j].x)
+                                var ly = valToY(data[j].y)
+                                if (j === 0) ctx.moveTo(lx, ly); else ctx.lineTo(lx, ly)
+                            }
+                            ctx.stroke()
+                        }
+                    }
+
+                    // Hover crosshair
+                    var hIdx = trendsTab.hoveredIndex
+                    if (hIdx >= 0 && hIdx < nPts) {
+                        var hx = ixToX(hIdx)
+                        ctx.strokeStyle = Material.theme === Material.Dark ? "#555555" : "#aaaaaa"
+                        ctx.lineWidth = 1
+                        drawDashedLine(ctx, hx, tm, hx, tm + plotH, 3, 3)
+                    }
+
+                    ctx.restore() // remove clip
+
+                    // Y-axis labels
+                    ctx.fillStyle = Material.theme === Material.Dark ? "#888888" : "#666666"
+                    ctx.font = "10px monospace"
+                    ctx.textAlign = "right"
+                    for (var gl = 0; gl <= numGrid; gl++) {
+                        var glVal = yMin + (yMax - yMin) * gl / numGrid
+                        var gly = tm + plotH - (gl / numGrid) * plotH
+                        ctx.fillText(glVal.toFixed(1), lm - 4, gly + 3)
+                    }
+
+                    // Time axis
+                    ctx.strokeStyle = Material.theme === Material.Dark ? "#555555" : "#bbbbbb"
+                    ctx.lineWidth = 1
+                    ctx.beginPath()
+                    ctx.moveTo(lm, tm + plotH)
+                    ctx.lineTo(lm + plotW, tm + plotH)
+                    ctx.stroke()
+
+                    var tl = trendsTab.timeLabels
+                    ctx.fillStyle = Material.theme === Material.Dark ? "#888888" : "#666666"
+                    ctx.textAlign = "center"
+                    for (var ti = 0; ti < tl.length; ti++) {
+                        var tx = ixToX(tl[ti].x)
+                        var tickH = tl[ti].major ? 8 : 4
+                        ctx.beginPath()
+                        ctx.moveTo(tx, tm + plotH)
+                        ctx.lineTo(tx, tm + plotH + tickH)
+                        ctx.stroke()
+
+                        if (tl[ti].major) {
+                            ctx.font = "10px monospace"
+                            ctx.fillText(tl[ti].label, tx, tm + plotH + 20)
+                        } else {
+                            ctx.font = "9px monospace"
+                            ctx.fillText(tl[ti].label, tx, tm + plotH + 16)
+                        }
+                    }
+                }
+
+                function drawDashedLine(ctx, x1, y1, x2, y2, dashLen, gapLen) {
+                    var dx = x2 - x1, dy = y2 - y1
+                    var dist = Math.sqrt(dx * dx + dy * dy)
+                    if (dist <= 0) return
+                    var ux = dx / dist, uy = dy / dist
+                    var drawn = 0
+                    ctx.beginPath()
+                    while (drawn < dist) {
+                        var segEnd = Math.min(drawn + dashLen, dist)
+                        ctx.moveTo(x1 + ux * drawn, y1 + uy * drawn)
+                        ctx.lineTo(x1 + ux * segEnd, y1 + uy * segEnd)
+                        drawn = segEnd + gapLen
+                    }
+                    ctx.stroke()
+                }
+
+                // Mouse tracking for tooltip
+                MouseArea {
+                    id: chartMouseArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton
+
+                    onPositionChanged: function(mouse) {
+                        if (trendsTab.pointCount <= 0) { trendsTab.hoveredIndex = -1; return }
+                        var lm = chartContainer.lm
+                        var plotW = trendChart.width - lm - chartContainer.rm
+                        if (plotW <= 0) { trendsTab.hoveredIndex = -1; return }
+
+                        // Map mouse X to nearest point index
+                        var frac = (mouse.x - lm) / plotW
+                        var idx = Math.round(frac * (trendsTab.pointCount - 1))
+                        if (idx < 0 || idx >= trendsTab.pointCount) {
+                            if (trendsTab.hoveredIndex !== -1) {
+                                trendsTab.hoveredIndex = -1
+                                trendChart.requestPaint()
+                            }
+                            return
+                        }
+                        if (trendsTab.hoveredIndex !== idx) {
+                            trendsTab.hoveredIndex = idx
+                            trendChart.requestPaint()
+                        }
+                    }
+
+                    onExited: {
+                        if (trendsTab.hoveredIndex !== -1) {
+                            trendsTab.hoveredIndex = -1
+                            trendChart.requestPaint()
+                        }
+                    }
+
+                    onClicked: function(mouse) {
+                        // Open detail popup on click
+                        if (trendsTab.hoveredIndex < 0) return
+                        openDetailPopup(trendsTab.hoveredIndex)
+                    }
+                }
+            }
+
+            // Tooltip info bar (simple text at bottom of chart, inside the chart margins)
+            Rectangle {
+                anchors.bottom: parent.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: 8
+                height: visible ? 24 : 0
+                visible: trendsTab.hoveredIndex >= 0
+                color: Qt.rgba(0, 0, 0, 0.6)
+                radius: 3
+
+                Label {
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    verticalAlignment: Text.AlignVCenter
+                    font.pixelSize: 11
+                    elide: Text.ElideRight
+                    color: "#ffffff"
+                    text: trendsTab.buildTooltipText()
+                }
+            }
+
+            // Repaint when theme changes
+            Connections {
+                target: root
+                function onDarkModeChanged() { trendChart.requestPaint(); passFailCanvas.requestPaint() }
             }
         }
 
-        // Grade match chart: scatter plot with pass/fail threshold line
-        // TODO: Replace with Qt Charts ChartView
+        // Pass/Fail bar chart (optional)
         Rectangle {
             Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumHeight: 200
-            color: "#1a1a2e"
-            border.color: "#444"
+            Layout.preferredHeight: showPassFailBar ? 36 : 0
+            visible: showPassFailBar
+            color: Material.dialogColor
+            border.color: Material.dividerColor
             radius: 4
+            clip: true
 
-            Label {
-                anchors.centerIn: parent
-                text: "Grade Match Chart\n(Score vs. Time with Pass/Fail Threshold)"
-                horizontalAlignment: Text.AlignHCenter
-                color: "#888"
+            Canvas {
+                id: passFailCanvas
+                anchors.fill: parent
+                anchors.margins: 4
+
+                Component.onCompleted: requestPaint()
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+
+                onPaint: {
+                    var ctx = getContext("2d")
+                    var w = width, h = height
+                    if (w <= 0 || h <= 0) return
+                    ctx.clearRect(0, 0, w, h)
+
+                    var pfData = trendsTab.passFailData
+                    if (!pfData || pfData.length === 0) return
+
+                    var nPts = trendsTab.pointCount
+                    if (nPts <= 1) return
+
+                    // Match chart alignment
+                    var lm = chartContainer.lm - 4
+                    var rm = chartContainer.rm
+                    var plotW = w - lm - rm
+                    if (plotW <= 0) return
+
+                    var barW = Math.max(1, Math.floor(plotW / pfData.length) - 1)
+
+                    for (var i = 0; i < pfData.length; i++) {
+                        var bx = lm + (pfData[i].x / (nPts - 1)) * plotW - barW / 2
+                        ctx.fillStyle = pfData[i].passFail ? "#4CAF50" : "#f44336"
+                        ctx.fillRect(bx, 2, barW, h - 4)
+                    }
+
+                    // Label
+                    ctx.fillStyle = Material.theme === Material.Dark ? "#888888" : "#666666"
+                    ctx.font = "9px monospace"
+                    ctx.textAlign = "left"
+                    ctx.fillText("P/F", 4, h / 2 + 3)
+                }
             }
         }
 
-        // Statistics panel: total measurements, pass rate, by method, by trigger
+        // Statistics panel
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 100
-            color: "#2a2a3e"
-            border.color: "#444"
+            color: Material.dialogColor
+            border.color: Material.dividerColor
             radius: 4
 
             RowLayout {
@@ -89,25 +645,102 @@ Item {
 
                 ColumnLayout {
                     Label { text: "Total"; font.bold: true }
-                    Label { text: "--"; font.pixelSize: 24 }
-                    // TODO: Bind to statistics.totalMeasurements
+                    Label { text: root.demoMode ? "500" : "--"; font.pixelSize: 24 }
                 }
                 ColumnLayout {
                     Label { text: "Pass Rate"; font.bold: true }
-                    Label { text: "--%"; font.pixelSize: 24; color: "#4CAF50" }
-                    // TODO: Bind to computed pass rate
+                    Label { text: root.demoMode ? "95.0%" : "--%"; font.pixelSize: 24; color: "#4CAF50" }
                 }
                 ColumnLayout {
                     Label { text: "By Method"; font.bold: true }
-                    Label { text: "--" }
-                    // TODO: Show method distribution (pie chart or text)
+                    Label { text: root.demoMode ? "Alloy: 350 | Mining: 100 | Soil: 50" : "--"; font.pixelSize: 12 }
                 }
                 ColumnLayout {
                     Label { text: "By Trigger"; font.bold: true }
-                    Label { text: "--" }
-                    // TODO: Show trigger source distribution
+                    Label { text: root.demoMode ? "Manual: 200 | PLC: 300" : "--"; font.pixelSize: 12 }
                 }
             }
         }
+
+        // Test toggle for pass/fail
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            Label { text: "FAIL"; font.pixelSize: 12; opacity: 0.6 }
+            Switch { checked: root.testPassFail; onCheckedChanged: root.testPassFail = checked }
+            Label { text: "PASS"; font.pixelSize: 12; opacity: 0.6 }
+        }
+    }
+
+    // Build tooltip text from hovered index
+    function buildTooltipText() {
+        var idx = hoveredIndex
+        if (idx < 0) return ""
+        var elems = selectedElements
+        if (elems.length === 0) return ""
+        var firstData = trendData[elems[0]]
+        if (!firstData || idx >= firstData.length) return ""
+        var pt = firstData[idx]
+
+        var parts = [pt.tsLabel, pt.methodName, pt.gradeName]
+        for (var i = 0; i < elems.length; i++) {
+            var ed = trendData[elems[i]]
+            if (ed && idx < ed.length) {
+                parts.push(elems[i] + ": " + ed[idx].y.toFixed(2) + "\u00b1" + ed[idx].sd.toFixed(2))
+            }
+        }
+        parts.push("(click for details)")
+        return parts.join("   ")
+    }
+
+    // Open detail popup for a measurement
+    function openDetailPopup(idx) {
+        var elems = selectedElements
+        if (elems.length === 0) return
+        var firstData = trendData[elems[0]]
+        if (!firstData || idx >= firstData.length) return
+        var pt = firstData[idx]
+
+        if (root.demoMode) {
+            var elements = []
+            for (var i = 0; i < elems.length; i++) {
+                var ed = trendData[elems[i]]
+                if (ed && idx < ed.length) {
+                    elements.push({
+                        symbol: elems[i],
+                        concentration: ed[idx].y,
+                        stdDev: ed[idx].sd,
+                        unit: "wt%"
+                    })
+                }
+            }
+            trendResultsPopup.result = {
+                measurementId: pt.measurementId,
+                timestamp: pt.tsLabel,
+                methodName: pt.methodName,
+                gradeName: pt.gradeName,
+                gradeMatch: pt.gradeMatch,
+                passFail: pt.passFail,
+                triggerSource: "PLC",
+                elements: elements,
+                spectra: []
+            }
+            trendResultsPopup.open()
+        } else {
+            backend.fetchMeasurement(pt.measurementId)
+        }
+    }
+
+    FilterDialog {
+        id: trendsFilterDialog
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+    }
+
+    ResultsPopupDialog {
+        id: trendResultsPopup
+        parent: Overlay.overlay
+        anchors.centerIn: parent
     }
 }

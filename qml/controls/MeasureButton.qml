@@ -1,31 +1,42 @@
-// MeasureButton.qml -- Touch-friendly measurement trigger button.
-// Minimum 48x48 px touch target. Disabled when system is not IDLE.
-
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+
+// MeasureButton.qml -- Touch-friendly measurement trigger button.
+// Purple with X-ray icon. Minimum 48x48 px touch target.
 
 Button {
     id: measureButton
-    text: "MEASURE"
-    font.pixelSize: 16
+    font.pixelSize: 18
     font.bold: true
 
-    // Minimum touch target size per spec
-    implicitWidth: Math.max(120, contentItem.implicitWidth + 24)
-    implicitHeight: Math.max(48, contentItem.implicitHeight + 16)
+    Material.background: measureButton.enabled ? "#1976D2" : undefined
+    Material.foreground: "white"
 
-    background: Rectangle {
-        color: measureButton.enabled
-               ? (measureButton.pressed ? "#1565C0" : "#1976D2")
-               : "#555"
-        radius: 4
-    }
+    implicitWidth: 180
+    implicitHeight: 64
 
-    contentItem: Text {
-        text: measureButton.text
-        font: measureButton.font
-        color: measureButton.enabled ? "white" : "#888"
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
+    contentItem: RowLayout {
+        spacing: 10
+        anchors.centerIn: parent
+
+        Image {
+            source: "qrc:/qt/qml/Iapetus/resources/icons/xray.svg"
+            Layout.preferredHeight: 28
+            Layout.preferredWidth: 28
+            fillMode: Image.PreserveAspectFit
+            sourceSize.height: 28
+            opacity: measureButton.enabled ? 1.0 : 0.4
+        }
+
+        Text {
+            text: "MEASURE"
+            font.pixelSize: 18
+            font.bold: true
+            font.letterSpacing: 1
+            color: measureButton.enabled ? "white" : "#888"
+            verticalAlignment: Text.AlignVCenter
+        }
     }
 }

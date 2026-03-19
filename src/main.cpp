@@ -10,15 +10,24 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQuickStyle>
 #include <QCommandLineParser>
 #include <QCommandLineOption>
+#include <QIcon>
 
 int main(int argc, char *argv[])
 {
+    // Enable Material theme with Hitachi brand colors
+    qputenv("QT_QUICK_CONTROLS_MATERIAL_THEME", "Dark");
+    qputenv("QT_QUICK_CONTROLS_MATERIAL_ACCENT", "#E4002B");  // Hitachi Red
+    qputenv("QT_QUICK_CONTROLS_MATERIAL_PRIMARY", "#E4002B"); // Hitachi Red
+    QQuickStyle::setStyle("Material");
+
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName("iapetus");
     QGuiApplication::setApplicationVersion("1.0.0");
     QGuiApplication::setOrganizationName("Bruker-Amics");
+    app.setWindowIcon(QIcon(QStringLiteral(":/qt/qml/Iapetus/resources/icons/hitachi-symbol.svg")));
 
     // Command-line argument parsing
     QCommandLineParser parser;
@@ -68,10 +77,15 @@ int main(int argc, char *argv[])
     qRegisterMetaType<Progress>("Progress");
     qRegisterMetaType<Fault>("Fault");
     qRegisterMetaType<LogEntry>("LogEntry");
+    qRegisterMetaType<UserInfo>("UserInfo");
 
     // Instantiate backend: real (BackendClient) or mock (DemoBackend)
+    // Default to demo mode unless --backend is explicitly provided.
+    // This ensures running from an IDE without arguments works out of the box.
+    bool useDemo = parser.isSet(demoOption)
+                   || !parser.isSet(backendOption);
     QObject *backend;
-    if (parser.isSet(demoOption)) {
+    if (useDemo) {
         backend = new DemoBackend(&app);
     } else {
         backend = new BackendClient(config, &app);
@@ -81,6 +95,7 @@ int main(int argc, char *argv[])
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("backend", backend);
     engine.rootContext()->setContextProperty("config", &config);
+    engine.rootContext()->setContextProperty("isDemoMode", useDemo);
 
     // Load the root QML file
     const QUrl url(QStringLiteral("qrc:/qt/qml/Iapetus/qml/main.qml"));
@@ -97,7 +112,7 @@ int main(int argc, char *argv[])
     engine.load(url);
 
     // Connect to backend on startup (if not in demo mode)
-    if (!parser.isSet(demoOption)) {
+    if (!useDemo) {
         auto *client = qobject_cast<BackendClient *>(backend);
         if (client) {
             client->connectToBackend();

@@ -215,6 +215,26 @@ public:
     QString timestamp;
 };
 
+struct UserInfo
+{
+    Q_GADGET
+
+    Q_PROPERTY(QString username MEMBER username)
+    Q_PROPERTY(QString displayName MEMBER displayName)
+    Q_PROPERTY(QString role MEMBER role)
+    Q_PROPERTY(QString status MEMBER status)
+    Q_PROPERTY(QString lastLogin MEMBER lastLogin)
+    Q_PROPERTY(int failedAttempts MEMBER failedAttempts)
+
+public:
+    QString username;
+    QString displayName;
+    QString role;
+    QString status;
+    QString lastLogin;
+    int failedAttempts = 0;
+};
+
 // Register metatypes so Q_GADGET types can be used in signals/slots
 Q_DECLARE_METATYPE(Status)
 Q_DECLARE_METATYPE(Method)
@@ -227,6 +247,7 @@ Q_DECLARE_METATYPE(Statistics)
 Q_DECLARE_METATYPE(Progress)
 Q_DECLARE_METATYPE(Fault)
 Q_DECLARE_METATYPE(LogEntry)
+Q_DECLARE_METATYPE(UserInfo)
 
 // --- QAbstractListModel subclasses ---
 

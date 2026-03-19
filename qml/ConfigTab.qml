@@ -1,0 +1,494 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+
+// ConfigTab.qml -- Configuration and troubleshooting tab.
+// Connection setup for X-MET, PLC, and Gaia. Message traffic viewer.
+
+Rectangle {
+    id: configTab
+    color: "transparent"
+    width: 1024   // Designer default; overridden by parent layout at runtime
+    height: 768
+
+    // Designer-safe root: resolves to ApplicationWindow at runtime,
+    // provides sensible defaults when opened standalone in Qt Design Studio
+    readonly property var root: ApplicationWindow.window || _dsDefaults
+    QtObject {
+        id: _dsDefaults
+        property bool demoMode: true
+        property bool userFeedbackButtons: true
+        property bool onScreenKeyboardEnabled: false
+        property bool complianceMode: false
+        property string currentUser: ""
+        property string currentRole: ""
+        function showLoginDialog() {}
+        function showUserManagementDialog() {}
+        function showSystemResetDialog() {}
+        function showSpecificationSetupDialog() {}
+        function showLineLibraryDialog() {}
+        function showMetadataSetupDialog() {}
+        function showScannerSetupDialog() {}
+        function showCameraSetupDialog() {}
+        function showDataManagementDialog() {}
+    }
+
+    ScrollView {
+        anchors.fill: parent
+        contentWidth: availableWidth
+
+        ColumnLayout {
+            width: parent.width
+            spacing: 16
+
+            // === Demo Mode Toggle ===
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                Layout.preferredHeight: 64
+                radius: 8
+                color: root.demoMode ? "#1B5E20" : Material.dialogColor
+                border.color: root.demoMode ? "#4CAF50" : Material.dividerColor
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: 16
+                    spacing: 12
+
+                    Label {
+                        text: root.demoMode ? "\u26A0 DEMO MODE ACTIVE" : "Demo Mode"
+                        font.pixelSize: 16
+                        font.bold: root.demoMode
+                        color: root.demoMode ? "#ffffff" : Material.foreground
+                    }
+
+                    Label {
+                        text: "All charts populated with synthetic data"
+                        opacity: 0.6
+                        visible: root.demoMode
+                        color: "#ffffff"
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    Switch {
+                        checked: root.demoMode
+                        onCheckedChanged: root.demoMode = checked
+                    }
+                }
+            }
+
+            // === X-MET Connection ===
+            GroupBox {
+                title: "X-MET8000 Connection"
+                Layout.fillWidth: true
+                Layout.margins: 16
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 8
+
+                    RowLayout {
+                        spacing: 8
+                        Label { text: "IP Address:"; Layout.preferredWidth: 100 }
+                        TextField {
+                            id: xmetIp
+                            text: "10.0.0.1"
+                            Layout.preferredWidth: 200
+                            implicitHeight: 44
+                        }
+                        Label { text: "Port:"; Layout.preferredWidth: 40 }
+                        TextField {
+                            id: xmetPort
+                            text: "8080"
+                            Layout.preferredWidth: 80
+                            implicitHeight: 44
+                        }
+                        Button {
+                            text: "Test Connection"
+                            implicitHeight: 44
+                            Material.background: "#1976D2"
+                            Material.foreground: "#ffffff"
+                            // TODO: Ping X-MET and show result
+                        }
+                        Rectangle {
+                            id: xmetStatus
+                            width: 16; height: 16; radius: 8
+                            color: "#666"
+                        }
+                    }
+
+                    RowLayout {
+                        spacing: 8
+                        Label { text: "USB Mode:"; Layout.preferredWidth: 100 }
+                        Switch { id: xmetUsb; checked: true }
+                        Label { text: xmetUsb.checked ? "USB (direct)" : "Network"; opacity: 0.6 }
+                    }
+                }
+            }
+
+            // === PLC Connection ===
+            GroupBox {
+                title: "PLC Connection (EtherNet/IP)"
+                Layout.fillWidth: true
+                Layout.margins: 16
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 8
+
+                    RowLayout {
+                        spacing: 8
+                        Label { text: "PLC IP:"; Layout.preferredWidth: 100 }
+                        TextField {
+                            id: plcIp
+                            text: "192.168.1.100"
+                            Layout.preferredWidth: 200
+                            implicitHeight: 44
+                        }
+                        Label { text: "Slot:"; Layout.preferredWidth: 40 }
+                        TextField {
+                            id: plcSlot
+                            text: "0"
+                            Layout.preferredWidth: 60
+                            implicitHeight: 44
+                        }
+                        Button {
+                            text: "Test Connection"
+                            implicitHeight: 44
+                            Material.background: "#1976D2"
+                            Material.foreground: "#ffffff"
+                            // TODO: Ping PLC
+                        }
+                        Rectangle {
+                            width: 16; height: 16; radius: 8
+                            color: "#666"
+                        }
+                    }
+
+                    RowLayout {
+                        spacing: 8
+                        Label { text: "Tag Prefix:"; Layout.preferredWidth: 100 }
+                        TextField {
+                            text: "XMET"
+                            Layout.preferredWidth: 200
+                            implicitHeight: 44
+                        }
+                    }
+                }
+            }
+
+            // === Gaia Fleet Controller ===
+            GroupBox {
+                title: "Gaia Fleet Management"
+                Layout.fillWidth: true
+                Layout.margins: 16
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 8
+
+                    RowLayout {
+                        spacing: 8
+                        Label { text: "Server URL:"; Layout.preferredWidth: 100 }
+                        TextField {
+                            id: gaiaUrl
+                            text: "http://gaia.local:8200"
+                            Layout.fillWidth: true
+                            implicitHeight: 44
+                        }
+                        Button {
+                            text: "Test Connection"
+                            implicitHeight: 44
+                            Material.background: "#1976D2"
+                            Material.foreground: "#ffffff"
+                            // TODO: Test Gaia connectivity
+                        }
+                        Rectangle {
+                            width: 16; height: 16; radius: 8
+                            color: "#666"
+                        }
+                    }
+
+                    RowLayout {
+                        spacing: 8
+                        Label { text: "Box ID:"; Layout.preferredWidth: 100 }
+                        TextField {
+                            text: "PAN-001"
+                            Layout.preferredWidth: 200
+                            implicitHeight: 44
+                        }
+                    }
+                }
+            }
+
+            // === User Feedback Buttons ===
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                Layout.preferredHeight: 64
+                radius: 8
+                color: root.userFeedbackButtons ? Material.dialogColor : "#37474F"
+                border.color: root.userFeedbackButtons ? Material.dividerColor : "#607D8B"
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: 16
+                    spacing: 12
+
+                    Label {
+                        text: "User Feedback Buttons"
+                        font.pixelSize: 16
+                        font.bold: true
+                    }
+
+                    Label {
+                        text: root.userFeedbackButtons
+                              ? "Arm/Ready/Repeat buttons visible on Live Status"
+                              : "PLC has full control. Buttons hidden."
+                        opacity: 0.6
+                        Layout.fillWidth: true
+                    }
+
+                    Switch {
+                        checked: root.userFeedbackButtons
+                        onCheckedChanged: root.userFeedbackButtons = checked
+                    }
+                }
+            }
+
+            // === On-Screen Keyboard ===
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                Layout.preferredHeight: 64
+                radius: 8
+                color: root.onScreenKeyboardEnabled ? Material.dialogColor : "#37474F"
+                border.color: root.onScreenKeyboardEnabled ? Material.dividerColor : "#607D8B"
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: 16
+                    spacing: 12
+
+                    Label {
+                        text: "On-Screen Keyboard"
+                        font.pixelSize: 16
+                        font.bold: true
+                    }
+
+                    Label {
+                        text: root.onScreenKeyboardEnabled
+                              ? "Touch keyboard enabled for text entry"
+                              : "Using hardware keyboard for text entry"
+                        opacity: 0.6
+                        Layout.fillWidth: true
+                    }
+
+                    Switch {
+                        checked: root.onScreenKeyboardEnabled
+                        onCheckedChanged: root.onScreenKeyboardEnabled = checked
+                    }
+                }
+            }
+
+            // === Compliance Mode ===
+            GroupBox {
+                title: "Compliance Mode (CFR 21 Part 11)"
+                Layout.fillWidth: true
+                Layout.margins: 16
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 12
+
+                    // Status row
+                    RowLayout {
+                        spacing: 12
+
+                        Rectangle {
+                            width: 16; height: 16; radius: 8
+                            color: root.complianceMode ? "#4CAF50" : "#666"
+                        }
+
+                        Label {
+                            text: root.complianceMode ? "Compliance mode is ACTIVE"
+                                                      : "Compliance mode is INACTIVE"
+                            font.pixelSize: 16
+                            font.bold: root.complianceMode
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Label {
+                            text: root.complianceMode
+                                  ? "Logged in as: " + root.currentUser + " (" + root.currentRole + ")"
+                                  : ""
+                            font.pixelSize: 12
+                            opacity: 0.6
+                            visible: root.complianceMode
+                        }
+                    }
+
+                    // Compliance actions
+                    RowLayout {
+                        spacing: 8
+
+                        Button {
+                            text: "Activate Compliance"
+                            implicitHeight: 48
+                            visible: !root.complianceMode
+                            Material.background: "#1976D2"
+                            Material.foreground: "#ffffff"
+                            onClicked: {
+                                // In demo mode, just enable compliance and show login
+                                root.complianceMode = true
+                                root.showLoginDialog()
+                            }
+                        }
+
+                        Button {
+                            text: "Manage Users"
+                            implicitHeight: 48
+                            visible: root.complianceMode
+                                     && root.currentRole === "administrator"
+                            Material.background: "#1976D2"
+                            Material.foreground: "#ffffff"
+                            onClicked: root.showUserManagementDialog()
+                        }
+
+                        Button {
+                            text: "System Reset"
+                            implicitHeight: 48
+                            visible: root.complianceMode
+                                     && root.currentRole === "administrator"
+                            Material.background: "#f44336"
+                            Material.foreground: "#ffffff"
+                            onClicked: root.showSystemResetDialog()
+                        }
+                    }
+                }
+            }
+
+            // === Measurement Setup ===
+            GroupBox {
+                title: "Measurement Setup"
+                Layout.fillWidth: true
+                Layout.margins: 16
+
+                GridLayout {
+                    anchors.fill: parent
+                    columns: 3
+                    rowSpacing: 8
+                    columnSpacing: 8
+
+                    Button {
+                        text: "Specification / Averaging"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        implicitHeight: 48
+                        onClicked: root.showSpecificationSetupDialog()
+                    }
+                    Button {
+                        text: "Line Library / Element Order"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        implicitHeight: 48
+                        onClicked: root.showLineLibraryDialog()
+                    }
+                    Button {
+                        text: "Metadata Fields"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        implicitHeight: 48
+                        onClicked: root.showMetadataSetupDialog()
+                    }
+                    Button {
+                        text: "Scanner Setup"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        implicitHeight: 48
+                        onClicked: root.showScannerSetupDialog()
+                    }
+                    Button {
+                        text: "Camera Setup"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        implicitHeight: 48
+                        onClicked: root.showCameraSetupDialog()
+                    }
+                    Button {
+                        text: "Data Management"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        implicitHeight: 48
+                        onClicked: root.showDataManagementDialog()
+                    }
+                }
+            }
+
+            // === Message Traffic Viewer ===
+            GroupBox {
+                title: "Message Traffic"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.margins: 16
+                Layout.minimumHeight: 200
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 4
+
+                    RowLayout {
+                        spacing: 8
+
+                        ComboBox {
+                            id: trafficFilter
+                            model: ["All", "X-MET (XAPI)", "PLC (EtherNet/IP)", "Backend API", "Gaia"]
+                            Layout.preferredWidth: 200
+                            implicitHeight: 40
+                        }
+
+                        Button {
+                            text: "Clear"
+                            flat: true
+                            implicitHeight: 40
+                            onClicked: trafficLog.text = ""
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Switch {
+                            id: autoScroll
+                            checked: true
+                        }
+                        Label { text: "Auto-scroll"; opacity: 0.6 }
+                    }
+
+                    // Log viewer
+                    ScrollView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+
+                        TextArea {
+                            id: trafficLog
+                            readOnly: true
+                            font.family: "monospace"
+                            font.pixelSize: 12
+                            wrapMode: TextEdit.Wrap
+                            text: "[2026-03-19 09:00:01] XAPI >> GET /deviceinfo\n" +
+                                  "[2026-03-19 09:00:01] XAPI << 200 OK (X-MET8000, SN: DEMO-001)\n" +
+                                  "[2026-03-19 09:00:02] PLC  >> Read XMET.Status\n" +
+                                  "[2026-03-19 09:00:02] PLC  << XMET.Status = 1 (IDLE)\n" +
+                                  "[2026-03-19 09:00:05] API  >> GET /api/v1/status\n" +
+                                  "[2026-03-19 09:00:05] API  << 200 {state: IDLE}\n" +
+                                  "[2026-03-19 09:00:10] WS   << {event: state_changed, data: {state: IDLE}}\n"
+                            color: Material.foreground
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

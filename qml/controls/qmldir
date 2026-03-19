@@ -1,0 +1,17 @@
+module controls
+MeasureButton 1.0 MeasureButton.qml
+MethodSelector 1.0 MethodSelector.qml
+DurationSpinner 1.0 DurationSpinner.qml
+StatusIndicator 1.0 StatusIndicator.qml
+ElementTable 1.0 ElementTable.qml
+SpectrumMiniView 1.0 SpectrumMiniView.qml
+PassFailIndicator 1.0 PassFailIndicator.qml
+PeriodicTable 1.0 PeriodicTable.qml
+PeriodicTableDialog 1.0 PeriodicTableDialog.qml
+ColorPickerDialog 1.0 ColorPickerDialog.qml
+OnScreenKeyboard 1.0 OnScreenKeyboard.qml
+UserMenuPopup 1.0 UserMenuPopup.qml
+CameraTestPattern 1.0 CameraTestPattern.qml
+MediaPanel 1.0 MediaPanel.qml
+MediaStrip 1.0 MediaStrip.qml
+ScaleBar 1.0 ScaleBar.qml
