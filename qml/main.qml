@@ -272,17 +272,8 @@ ApplicationWindow {
             root.mustChangePassword = false
         }
 
-        // Phase 3: Specification and element library signal handlers
-        function onSpecificationReady(spec) {
-            // Populate the SpecificationSetupDialog if open
-            // The dialog reads from its own properties; push data via properties
-        }
-        function onElementLibraryReady(library) {
-            // The element library data is available for SpectrumRenderer
-            // and LineLibraryDialog to consume
-        }
+        // Phase 3: Metadata schema signal handler
         function onMetadataSchemaReady(fields) {
-            // Update the metadata fields array from clymene schema
             root.metadataFields = fields
         }
     }

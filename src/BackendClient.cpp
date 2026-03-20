@@ -465,7 +465,6 @@ void BackendClient::updateXmetConfig(const QVariantMap &settings)
     for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
         body[it.key()] = QJsonValue::fromVariant(it.value());
     }
-    body[QLatin1String("persist")] = true;
 
     auto *reply = makeRequest(QStringLiteral("PUT"), QStringLiteral("/api/v1/config/xmet"),
                               QJsonDocument(body).toJson(QJsonDocument::Compact));
@@ -490,7 +489,6 @@ void BackendClient::updatePlcConfig(const QVariantMap &settings)
     for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
         body[it.key()] = QJsonValue::fromVariant(it.value());
     }
-    body[QLatin1String("persist")] = true;
 
     auto *reply = makeRequest(QStringLiteral("PUT"), QStringLiteral("/api/v1/config/plc"),
                               QJsonDocument(body).toJson(QJsonDocument::Compact));
@@ -515,7 +513,6 @@ void BackendClient::updateMeasurementConfig(const QVariantMap &settings)
     for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
         body[it.key()] = QJsonValue::fromVariant(it.value());
     }
-    body[QLatin1String("persist")] = true;
 
     auto *reply = makeRequest(QStringLiteral("PUT"), QStringLiteral("/api/v1/config/measurement"),
                               QJsonDocument(body).toJson(QJsonDocument::Compact));
