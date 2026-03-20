@@ -118,12 +118,22 @@ Rectangle {
             var pass = match > 85
             var crConc = pass ? 17.0 + (Math.random() - 0.5) : 14.5 + Math.random()
             var moConc = pass ? 2.5 + (Math.random() * 0.4 - 0.2) : 1.5 + Math.random() * 0.5
+            var sampleNames = ["Sample-A", "Sample-B", "Control-1", "Batch-Test", "QC-Check"]
             data.push({
                 measurementId: 15 - i,
                 timestamp: new Date(now - i * 300000).toISOString().substring(0, 19).replace("T", " "),
                 methodName: methods[i % 3], gradeName: grades[i % 5],
                 gradeMatch: match, passFail: pass,
                 triggerSource: i % 2 === 0 ? "MANUAL" : "PLC", durationS: 10,
+                metadata: {
+                    "Sample Name": sampleNames[i % 5],
+                    "Sample Number": "SN-" + String(1000 + i).substring(1)
+                },
+                capturedImages: (i % 3 === 0)
+                    ? [root._demoCam1 || "", root._demoCam2 || "", root._demoCam3 || ""]
+                    : (i % 3 === 1)
+                      ? [root._demoCam1 || "", root._demoCam2 || "", ""]
+                      : [root._demoCam1 || "", "", ""],
                 elements: [
                     { symbol: "Fe", concentration: 67 + (Math.random()*2-1), stdDev: 0.26, specMin: 62, specMax: 72 },
                     { symbol: "Cr", concentration: crConc, stdDev: 0.15, specMin: 16, specMax: 18 },
@@ -160,6 +170,12 @@ Rectangle {
         }
     }
 
+    function openDetailsForItem(item) {
+        specResultsPopup.result = item
+        specResultsPopup.capturedImages = item.capturedImages || null
+        specResultsPopup.open()
+    }
+
     PeriodicTableDialog {
         id: ptDialog; parent: Overlay.overlay; anchors.centerIn: parent
         selectedElements: spectrumViewerTab.markerElements
@@ -171,6 +187,12 @@ Rectangle {
     }
 
     FilterDialog { id: resultsFilterDialog; parent: Overlay.overlay; anchors.centerIn: parent }
+
+    ResultsPopupDialog {
+        id: specResultsPopup
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+    }
 
     Row {
         anchors.fill: parent
@@ -396,7 +418,24 @@ Rectangle {
                             }
                         }
 
-                        MouseArea { anchors.fill: parent; onClicked: { spectrumViewerTab.selectedResultIndex = index; spectrumViewerTab.lastResult = modelData; resultsListView.currentIndex = index } }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: {
+                                spectrumViewerTab.selectedResultIndex = index
+                                spectrumViewerTab.lastResult = modelData
+                                resultsListView.currentIndex = index
+                            }
+                            onDoubleClicked: {
+                                spectrumViewerTab.selectedResultIndex = index
+                                spectrumViewerTab.lastResult = modelData
+                                spectrumViewerTab.openDetailsForItem(modelData)
+                            }
+                            onPressAndHold: {
+                                spectrumViewerTab.selectedResultIndex = index
+                                spectrumViewerTab.lastResult = modelData
+                                spectrumViewerTab.openDetailsForItem(modelData)
+                            }
+                        }
                     }
 
                     Label { anchors.centerIn: parent; text: "No results yet\nCollect measurements"; horizontalAlignment: Text.AlignHCenter; visible: resultsListView.count === 0; opacity: 0.4; font.pixelSize: 12 }

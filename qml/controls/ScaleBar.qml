@@ -28,7 +28,7 @@ Item {
 
     // Compute pixels per mm at current zoom
     readonly property real _effectiveDisplayWidth: displayWidth * zoomLevel
-    readonly property real _pxPerMm: _effectiveDisplayWidth > 0 ? _effectiveDisplayWidth / fovMm : 0
+    readonly property real _pxPerMm: (_effectiveDisplayWidth > 0 && fovMm > 0) ? _effectiveDisplayWidth / fovMm : 0
 
     // Pick a nice round bar length that is between 10% and 30% of the display width
     readonly property real _targetMinPx: displayWidth * 0.08

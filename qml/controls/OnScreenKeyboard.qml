@@ -12,8 +12,8 @@ Popup {
     modal: true
     dim: true
     anchors.centerIn: parent
-    width: Math.min(parent ? parent.width - 32 : 820, 820)
-    padding: 0
+    width: Math.min(parent ? Math.max(200, parent.width - 32) : 820, 820)
+    padding: 12
     closePolicy: Popup.CloseOnEscape
 
     property Item targetField: null
@@ -31,9 +31,7 @@ Popup {
 
     // Key dimensions
     readonly property real keySpacing: 3
-    readonly property real keyHeight: 46
-    readonly property real keyboardMargin: 8
-    readonly property real availableWidth: width - keyboardMargin * 2
+    readonly property real keyHeight: 44
 
     // Standard QWERTY layout: [normal, shifted] pairs
     readonly property var row0: [
@@ -88,14 +86,12 @@ Popup {
     // Reusable key component
     component KeyButton: Rectangle {
         id: keyBtn
-        property string label: ""
-        property real keyWidth: 48
+        property string keyText: ""
         property string bgColor: "#333333"
         property string pressedColor: "#555555"
         property real fontSize: 16
         signal keyClicked()
 
-        width: keyWidth
         height: keyboard.keyHeight
         radius: 4
         color: keyMouseArea.pressed ? pressedColor : bgColor
@@ -103,7 +99,7 @@ Popup {
 
         Label {
             anchors.centerIn: parent
-            text: keyBtn.label
+            text: keyBtn.keyText
             font.pixelSize: keyBtn.fontSize
             color: "#ffffff"
         }
@@ -116,52 +112,63 @@ Popup {
     }
 
     contentItem: ColumnLayout {
-        spacing: 0
+        spacing: 6
 
-        // Prompt label + text field
-        ColumnLayout {
+        // Header: prompt + close button
+        RowLayout {
             Layout.fillWidth: true
-            Layout.margins: 12
-            Layout.bottomMargin: 8
-            spacing: 6
+            spacing: 8
 
             Label {
                 text: keyboard.promptText
                 font.pixelSize: 13
                 opacity: 0.7
+                Layout.fillWidth: true
             }
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-
-                TextField {
-                    id: inputField
-                    Layout.fillWidth: true
-                    font.pixelSize: 18
-                    implicitHeight: 48
-                    placeholderText: keyboard.promptText
-                    selectByMouse: true
-
-                    Keys.onReturnPressed: {
-                        keyboard.accepted(inputField.text)
-                        keyboard.close()
-                    }
-                    Keys.onEscapePressed: {
-                        keyboard.rejected()
-                        keyboard.close()
-                    }
+            Button {
+                text: "\u2715"
+                flat: true
+                implicitWidth: 36
+                implicitHeight: 36
+                font.pixelSize: 16
+                onClicked: {
+                    keyboard.rejected()
+                    keyboard.close()
                 }
+            }
+        }
 
-                // Clear button
-                KeyButton {
-                    keyWidth: 48
-                    label: "\u2715"
-                    fontSize: 18
-                    onKeyClicked: {
-                        inputField.text = ""
-                        inputField.forceActiveFocus()
-                    }
+        // Text field + clear
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+
+            TextField {
+                id: inputField
+                Layout.fillWidth: true
+                font.pixelSize: 18
+                implicitHeight: 48
+                placeholderText: keyboard.promptText
+                selectByMouse: true
+
+                Keys.onReturnPressed: {
+                    keyboard.accepted(inputField.text)
+                    keyboard.close()
+                }
+                Keys.onEscapePressed: {
+                    keyboard.rejected()
+                    keyboard.close()
+                }
+            }
+
+            KeyButton {
+                Layout.preferredWidth: 48
+                keyText: "\u232B"
+                fontSize: 18
+                onKeyClicked: {
+                    inputField.text = ""
+                    inputField.forceActiveFocus()
                 }
             }
         }
@@ -173,217 +180,193 @@ Popup {
             color: Material.dividerColor
         }
 
-        // Keyboard area
-        ColumnLayout {
+        // Keyboard rows -- each Row uses Layout.fillWidth and keys use
+        // proportional widths based on the Row's actual width.
+
+        // Row 0: Number row + Backspace
+        Row {
+            id: row0Row
+            spacing: keyboard.keySpacing
             Layout.fillWidth: true
-            Layout.margins: keyboard.keyboardMargin
+
+            property real unitW: Math.max(8, (width - 14 * keySpacing) / 15)
+
+            Repeater {
+                model: keyboard.row0
+                KeyButton {
+                    required property var modelData
+                    width: row0Row.unitW
+                    keyText: keyboard.upperCase ? modelData[1] : modelData[0]
+                    onKeyClicked: keyboard._appendChar(keyText)
+                }
+            }
+
+            KeyButton {
+                width: row0Row.unitW * 2 + keyboard.keySpacing
+                keyText: "\u232B"
+                fontSize: 20
+                onKeyClicked: keyboard._backspace()
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.NoButton
+                    onPressAndHold: inputField.text = ""
+                }
+            }
+        }
+
+        // Row 1: Tab + QWERTYUIOP[]\
+        Row {
+            id: row1Row
+            spacing: keyboard.keySpacing
+            Layout.fillWidth: true
+
+            property real unitW: Math.max(8, (width - 14 * keySpacing) / 15)
+
+            KeyButton {
+                width: row1Row.unitW * 1.5
+                keyText: "Tab"
+                fontSize: 13
+                onKeyClicked: keyboard._appendChar("\t")
+            }
+
+            Repeater {
+                model: keyboard.row1
+                KeyButton {
+                    required property var modelData
+                    width: row1Row.unitW
+                    keyText: keyboard.upperCase ? modelData[1] : modelData[0]
+                    onKeyClicked: keyboard._appendChar(keyText)
+                }
+            }
+        }
+
+        // Row 2: Caps + ASDFGHJKL;' + Enter
+        Row {
+            id: row2Row
+            spacing: keyboard.keySpacing
+            Layout.fillWidth: true
+
+            property real unitW: Math.max(8, (width - 12 * keySpacing) / 14.7)
+
+            KeyButton {
+                width: row2Row.unitW * 1.7
+                keyText: "Caps"
+                fontSize: 13
+                bgColor: keyboard.capsLock ? "#4CAF50" : "#333333"
+                onKeyClicked: {
+                    keyboard.capsLock = !keyboard.capsLock
+                    if (!keyboard.capsLock) keyboard.shifted = false
+                }
+            }
+
+            Repeater {
+                model: keyboard.row2
+                KeyButton {
+                    required property var modelData
+                    width: row2Row.unitW
+                    keyText: keyboard.upperCase ? modelData[1] : modelData[0]
+                    onKeyClicked: keyboard._appendChar(keyText)
+                }
+            }
+
+            KeyButton {
+                width: Math.max(8, row2Row.width - row2Row.unitW * 12.7 - 12 * keyboard.keySpacing)
+                keyText: "\u21B5"
+                fontSize: 20
+                bgColor: "#4CAF50"
+                pressedColor: "#388E3C"
+                onKeyClicked: {
+                    keyboard.accepted(inputField.text)
+                    keyboard.close()
+                }
+            }
+        }
+
+        // Row 3: Shift + ZXCVBNM,./ + Shift
+        Row {
+            id: row3Row
+            spacing: keyboard.keySpacing
+            Layout.fillWidth: true
+
+            property real unitW: Math.max(8, (width - 11 * keySpacing) / 14)
+
+            KeyButton {
+                id: leftShift
+                width: row3Row.unitW * 2
+                keyText: "\u21E7"
+                fontSize: 20
+                bgColor: {
+                    if (keyboard.capsLock) return "#4CAF50"
+                    if (keyboard.shifted) return "#555555"
+                    return "#333333"
+                }
+                onKeyClicked: {
+                    if (keyboard.capsLock) {
+                        keyboard.capsLock = false
+                        keyboard.shifted = false
+                    } else {
+                        keyboard.shifted = !keyboard.shifted
+                    }
+                }
+            }
+
+            Repeater {
+                model: keyboard.row3
+                KeyButton {
+                    required property var modelData
+                    width: row3Row.unitW
+                    keyText: keyboard.upperCase ? modelData[1] : modelData[0]
+                    onKeyClicked: keyboard._appendChar(keyText)
+                }
+            }
+
+            KeyButton {
+                width: leftShift.width
+                keyText: "\u21E7"
+                fontSize: 20
+                bgColor: leftShift.bgColor
+                onKeyClicked: leftShift.keyClicked()
+            }
+        }
+
+        // Row 4: Space + Cancel + OK
+        RowLayout {
+            Layout.fillWidth: true
             spacing: keyboard.keySpacing
 
-            // Row 0: Number row + Backspace
-            Row {
-                spacing: keyboard.keySpacing
-                Layout.alignment: Qt.AlignHCenter
+            KeyButton {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 100  // weighted fill
+                keyText: ""
+                onKeyClicked: keyboard._appendChar(" ")
 
-                Repeater {
-                    model: keyboard.row0
-                    KeyButton {
-                        required property var modelData
-                        keyWidth: {
-                            var n = keyboard.row0.length + 1 // +1 for backspace (2x wide)
-                            return (keyboard.availableWidth - (n) * keyboard.keySpacing) / (n + 1)
-                        }
-                        label: keyboard.upperCase ? modelData[1] : modelData[0]
-                        onKeyClicked: keyboard._appendChar(label)
-                    }
-                }
-
-                KeyButton {
-                    keyWidth: {
-                        var n = keyboard.row0.length + 1
-                        var unit = (keyboard.availableWidth - (n) * keyboard.keySpacing) / (n + 1)
-                        return unit * 2 + keyboard.keySpacing
-                    }
-                    label: "\u232B"
-                    fontSize: 20
-                    onKeyClicked: keyboard._backspace()
-                    MouseArea {
-                        anchors.fill: parent
-                        acceptedButtons: Qt.NoButton
-                        onPressAndHold: inputField.text = ""
-                    }
+                Label {
+                    anchors.centerIn: parent
+                    text: "space"
+                    font.pixelSize: 13
+                    color: "#888888"
                 }
             }
 
-            // Row 1: Tab + QWERTYUIOP + brackets + backslash
-            Row {
-                spacing: keyboard.keySpacing
-                Layout.alignment: Qt.AlignHCenter
-
-                KeyButton {
-                    keyWidth: {
-                        var n = keyboard.row1.length + 1
-                        var unit = (keyboard.availableWidth - (n) * keyboard.keySpacing) / (n + 1)
-                        return unit * 1.5
-                    }
-                    label: "Tab"
-                    fontSize: 13
-                    onKeyClicked: keyboard._appendChar("\t")
-                }
-
-                Repeater {
-                    model: keyboard.row1
-                    KeyButton {
-                        required property var modelData
-                        keyWidth: {
-                            var n = keyboard.row1.length + 1
-                            return (keyboard.availableWidth - (n) * keyboard.keySpacing) / (n + 1)
-                        }
-                        label: keyboard.upperCase ? modelData[1] : modelData[0]
-                        onKeyClicked: keyboard._appendChar(label)
-                    }
+            KeyButton {
+                Layout.preferredWidth: 80
+                keyText: "Cancel"
+                fontSize: 13
+                onKeyClicked: {
+                    keyboard.rejected()
+                    keyboard.close()
                 }
             }
 
-            // Row 2: Caps Lock + ASDFGHJKL + ;' + Enter
-            Row {
-                spacing: keyboard.keySpacing
-                Layout.alignment: Qt.AlignHCenter
-
-                KeyButton {
-                    keyWidth: {
-                        var n = keyboard.row2.length + 1
-                        var unit = (keyboard.availableWidth - (n) * keyboard.keySpacing) / (n + 1)
-                        return unit * 1.7
-                    }
-                    label: "Caps"
-                    fontSize: 13
-                    bgColor: keyboard.capsLock ? "#4CAF50" : "#333333"
-                    onKeyClicked: {
-                        keyboard.capsLock = !keyboard.capsLock
-                        if (!keyboard.capsLock) keyboard.shifted = false
-                    }
-                }
-
-                Repeater {
-                    model: keyboard.row2
-                    KeyButton {
-                        required property var modelData
-                        keyWidth: {
-                            var n = keyboard.row2.length + 1
-                            return (keyboard.availableWidth - (n) * keyboard.keySpacing) / (n + 1)
-                        }
-                        label: keyboard.upperCase ? modelData[1] : modelData[0]
-                        onKeyClicked: keyboard._appendChar(label)
-                    }
-                }
-
-                KeyButton {
-                    keyWidth: {
-                        var n = keyboard.row2.length + 1
-                        var unit = (keyboard.availableWidth - (n) * keyboard.keySpacing) / (n + 1)
-                        return keyboard.availableWidth - (unit * (n)) - (n) * keyboard.keySpacing
-                    }
-                    label: "\u21B5"
-                    fontSize: 20
-                    bgColor: "#4CAF50"
-                    pressedColor: "#388E3C"
-                    onKeyClicked: {
-                        keyboard.accepted(inputField.text)
-                        keyboard.close()
-                    }
-                }
-            }
-
-            // Row 3: Shift + ZXCVBNM + punctuation + Shift
-            Row {
-                spacing: keyboard.keySpacing
-                Layout.alignment: Qt.AlignHCenter
-
-                KeyButton {
-                    id: leftShift
-                    keyWidth: {
-                        var n = keyboard.row3.length + 2
-                        var unit = (keyboard.availableWidth - (n - 1) * keyboard.keySpacing) / (n + 2)
-                        return unit * 2
-                    }
-                    label: "\u21E7"
-                    fontSize: 20
-                    bgColor: {
-                        if (keyboard.capsLock) return "#4CAF50"
-                        if (keyboard.shifted) return "#555555"
-                        return "#333333"
-                    }
-                    onKeyClicked: {
-                        if (keyboard.capsLock) {
-                            keyboard.capsLock = false
-                            keyboard.shifted = false
-                        } else {
-                            keyboard.shifted = !keyboard.shifted
-                        }
-                    }
-                }
-
-                Repeater {
-                    model: keyboard.row3
-                    KeyButton {
-                        required property var modelData
-                        keyWidth: {
-                            var n = keyboard.row3.length + 2
-                            var unit = (keyboard.availableWidth - (n - 1) * keyboard.keySpacing) / (n + 2)
-                            return unit
-                        }
-                        label: keyboard.upperCase ? modelData[1] : modelData[0]
-                        onKeyClicked: keyboard._appendChar(label)
-                    }
-                }
-
-                KeyButton {
-                    keyWidth: leftShift.keyWidth
-                    label: "\u21E7"
-                    fontSize: 20
-                    bgColor: leftShift.bgColor
-                    onKeyClicked: leftShift.keyClicked()
-                }
-            }
-
-            // Row 4: Space bar row
-            Row {
-                spacing: keyboard.keySpacing
-                Layout.alignment: Qt.AlignHCenter
-
-                KeyButton {
-                    keyWidth: keyboard.availableWidth * 0.7
-                    label: ""
-                    onKeyClicked: keyboard._appendChar(" ")
-
-                    Label {
-                        anchors.centerIn: parent
-                        text: "space"
-                        font.pixelSize: 13
-                        color: "#888888"
-                    }
-                }
-
-                KeyButton {
-                    keyWidth: (keyboard.availableWidth * 0.3 - keyboard.keySpacing * 2) / 2
-                    label: "Cancel"
-                    fontSize: 13
-                    onKeyClicked: {
-                        keyboard.rejected()
-                        keyboard.close()
-                    }
-                }
-
-                KeyButton {
-                    keyWidth: (keyboard.availableWidth * 0.3 - keyboard.keySpacing * 2) / 2
-                    label: "OK"
-                    fontSize: 14
-                    bgColor: "#4CAF50"
-                    pressedColor: "#388E3C"
-                    onKeyClicked: {
-                        keyboard.accepted(inputField.text)
-                        keyboard.close()
-                    }
+            KeyButton {
+                Layout.preferredWidth: 80
+                keyText: "OK"
+                fontSize: 14
+                bgColor: "#4CAF50"
+                pressedColor: "#388E3C"
+                onKeyClicked: {
+                    keyboard.accepted(inputField.text)
+                    keyboard.close()
                 }
             }
         }

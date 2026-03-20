@@ -79,6 +79,59 @@ Rectangle {
                 }
             }
 
+            // === Backend Server ===
+            GroupBox {
+                title: "Backend Server"
+                Layout.fillWidth: true
+                Layout.margins: 16
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 8
+
+                    RowLayout {
+                        spacing: 8
+                        Label { text: "Host:"; Layout.preferredWidth: 100 }
+                        TextField {
+                            id: backendHost
+                            text: config.backendHost
+                            Layout.preferredWidth: 200
+                            implicitHeight: 44
+                        }
+                        Label { text: "Port:"; Layout.preferredWidth: 40 }
+                        TextField {
+                            id: backendPort
+                            text: config.backendPort
+                            Layout.preferredWidth: 80
+                            implicitHeight: 44
+                            inputMethodHints: Qt.ImhDigitsOnly
+                        }
+                        Button {
+                            text: "Connect"
+                            implicitHeight: 44
+                            Material.background: "#1976D2"
+                            Material.foreground: "#ffffff"
+                            onClicked: {
+                                config.backendHost = backendHost.text
+                                config.backendPort = parseInt(backendPort.text)
+                                backend.reconnect()
+                            }
+                        }
+                        Rectangle {
+                            width: 16; height: 16; radius: 8
+                            color: backend.connected ? "#4CAF50" : "#f44336"
+                        }
+                    }
+
+                    Label {
+                        text: backend.connected
+                              ? "Connected to " + config.backendHost + ":" + config.backendPort
+                              : "Not connected"
+                        opacity: 0.6
+                    }
+                }
+            }
+
             // === X-MET Connection ===
             GroupBox {
                 title: "X-MET8000 Connection"

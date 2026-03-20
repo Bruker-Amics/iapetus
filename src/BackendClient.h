@@ -28,13 +28,14 @@ class BackendClient : public QObject
     Q_PROPERTY(HistoryListModel* historyModel READ historyModel CONSTANT)
 
 public:
-    explicit BackendClient(const Config &config, QObject *parent = nullptr);
+    explicit BackendClient(Config &config, QObject *parent = nullptr);
     ~BackendClient() override;
 
     bool isConnected() const;
 
     // REST API methods (called from QML)
     Q_INVOKABLE void connectToBackend();
+    Q_INVOKABLE void reconnect();
     Q_INVOKABLE void triggerMeasurement(int methodId, int duration);
     Q_INVOKABLE void resetFault();
     Q_INVOKABLE void fetchHistory(const QVariantMap &params);
@@ -101,7 +102,7 @@ private:
     void handleWebSocketEvent(const QString &eventType, const QJsonObject &data);
     QUrl buildUrl(const QString &path) const;
 
-    const Config &m_config;
+    Config &m_config;
     QNetworkAccessManager m_networkManager;
 #ifdef IAPETUS_HAS_WEBSOCKETS
     QWebSocket m_webSocket;

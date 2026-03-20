@@ -79,8 +79,8 @@ Popup {
                 Image {
                     id: imageItem
                     source: cameraPreviewDialog.imageSource
-                    width: flickable.width / cameraPreviewDialog.zoomLevel
-                    height: flickable.height / cameraPreviewDialog.zoomLevel
+                    width: flickable.width / Math.max(0.01, cameraPreviewDialog.zoomLevel)
+                    height: flickable.height / Math.max(0.01, cameraPreviewDialog.zoomLevel)
                     fillMode: Image.PreserveAspectFit
                     scale: cameraPreviewDialog.zoomLevel
                     transformOrigin: Item.TopLeft

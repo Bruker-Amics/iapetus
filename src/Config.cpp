@@ -59,14 +59,30 @@ void Config::setBackendAddress(const QString &address)
     // Parse "host:port" format
     int colonIndex = address.lastIndexOf(':');
     if (colonIndex > 0) {
-        m_backendHost = address.left(colonIndex);
+        setBackendHost(address.left(colonIndex));
         bool ok = false;
         int port = address.mid(colonIndex + 1).toInt(&ok);
         if (ok && port > 0 && port <= 65535) {
-            m_backendPort = port;
+            setBackendPort(port);
         }
     } else {
-        m_backendHost = address;
+        setBackendHost(address);
+    }
+}
+
+void Config::setBackendHost(const QString &host)
+{
+    if (m_backendHost != host) {
+        m_backendHost = host;
+        emit backendHostChanged();
+    }
+}
+
+void Config::setBackendPort(int port)
+{
+    if (m_backendPort != port && port > 0 && port <= 65535) {
+        m_backendPort = port;
+        emit backendPortChanged();
     }
 }
 

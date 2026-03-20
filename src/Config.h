@@ -11,8 +11,8 @@ class Config : public QObject
 {
     Q_OBJECT
 
-    Q_PROPERTY(QString backendHost READ backendHost CONSTANT)
-    Q_PROPERTY(int backendPort READ backendPort CONSTANT)
+    Q_PROPERTY(QString backendHost READ backendHost WRITE setBackendHost NOTIFY backendHostChanged)
+    Q_PROPERTY(int backendPort READ backendPort WRITE setBackendPort NOTIFY backendPortChanged)
     Q_PROPERTY(int reconnectIntervalMs READ reconnectIntervalMs CONSTANT)
     Q_PROPERTY(bool fullscreen READ fullscreen CONSTANT)
     Q_PROPERTY(bool kiosk READ kiosk CONSTANT)
@@ -38,6 +38,12 @@ public:
     void setFullscreen(bool enabled);
     void setKiosk(bool enabled);
     void setBackendAddress(const QString &address);
+    void setBackendHost(const QString &host);
+    void setBackendPort(int port);
+
+signals:
+    void backendHostChanged();
+    void backendPortChanged();
 
 private:
     void loadFromFile(const QString &path);

@@ -548,6 +548,10 @@ Rectangle {
                                 detailPanel.visible = true
                                 detailPanel.selectedItem = modelData
                             }
+                            onDoubleClicked: {
+                                historyList.currentIndex = index
+                                historyTab.openDetailsForItem(modelData)
+                            }
                             onPressAndHold: {
                                 historyList.currentIndex = index
                                 historyTab.openDetailsForItem(modelData)

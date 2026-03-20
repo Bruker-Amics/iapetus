@@ -55,8 +55,8 @@ Item {
     // The strip height is derived from width and aspect ratio.
     // Each panel gets 1/3 of the width minus spacing.
     implicitHeight: {
-        var panelWidth = (width - (panelRow.spacing * 2)) / 3
-        return panelWidth / panelAspectRatio
+        var panelWidth = Math.max(0, width - (panelRow.spacing * 2)) / 3
+        return panelWidth / Math.max(0.1, panelAspectRatio)
     }
 
     Row {
@@ -68,7 +68,7 @@ Item {
             model: 3
 
             MediaPanel {
-                width: (panelRow.width - panelRow.spacing * 2) / 3
+                width: Math.max(0, panelRow.width - panelRow.spacing * 2) / 3
                 height: panelRow.height
 
                 cameraConfig: strip.cameras[index] || null

@@ -9,7 +9,7 @@
 #include <QNetworkReply>
 #include <QUrlQuery>
 
-BackendClient::BackendClient(const Config &config, QObject *parent)
+BackendClient::BackendClient(Config &config, QObject *parent)
     : QObject(parent)
     , m_config(config)
 {
@@ -34,6 +34,29 @@ void BackendClient::connectToBackend()
     //       Then fetch /api/v1/status and /api/v1/methods.
     //       Open WebSocket to /api/v1/ws.
     //       If compliance mode is active, emit signal to show login dialog.
+}
+
+void BackendClient::reconnect()
+{
+    // Disconnect existing WebSocket connection
+#ifdef IAPETUS_HAS_WEBSOCKETS
+    m_webSocket.close();
+#endif
+
+    // Stop any pending reconnect timer
+    m_reconnectTimer.stop();
+
+    // Mark as disconnected
+    if (m_connected) {
+        m_connected = false;
+        emit backendConnected(false);
+    }
+
+    // Clear auth state -- new backend may have different compliance config
+    m_authToken.clear();
+
+    // Connect to backend at the (potentially updated) address
+    connectToBackend();
 }
 
 void BackendClient::triggerMeasurement(int methodId, int duration)

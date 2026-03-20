@@ -380,9 +380,14 @@ Rectangle {
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
 
+                                    onDoubleClicked: {
+                                        resultsPopup.result = modelData
+                                        resultsPopup.capturedImages = modelData.capturedImages || null
+                                        resultsPopup.open()
+                                    }
                                     onPressAndHold: {
                                         resultsPopup.result = modelData
-                                        resultsPopup.capturedImages = null
+                                        resultsPopup.capturedImages = modelData.capturedImages || null
                                         resultsPopup.open()
                                     }
                                 }

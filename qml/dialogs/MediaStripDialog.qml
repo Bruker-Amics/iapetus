@@ -127,8 +127,8 @@ Popup {
                 Image {
                     id: dialogImage
                     source: mediaStripDialog.capturedImage
-                    width: flickable.width / mediaStripDialog.zoomLevel
-                    height: flickable.height / mediaStripDialog.zoomLevel
+                    width: flickable.width / Math.max(0.01, mediaStripDialog.zoomLevel)
+                    height: flickable.height / Math.max(0.01, mediaStripDialog.zoomLevel)
                     fillMode: Image.PreserveAspectFit
                     scale: mediaStripDialog.zoomLevel
                     transformOrigin: Item.TopLeft
