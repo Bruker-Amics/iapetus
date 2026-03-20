@@ -78,6 +78,25 @@ Popup {
     signal applied()
     signal cancelled()
 
+    onOpened: backend.fetchCameraConfig()
+
+    Connections {
+        target: backend
+        function onCameraConfigReady(cams) {
+            for (var i = 0; i < cams.length && i < cameras.length; i++) {
+                var c = cameras[i]
+                var src = cams[i]
+                c.active = src.enabled || false
+                c.device = src.device_path || c.device
+                c.func = src["function"] || c.func
+                c.captureMode = src.capture_mode || c.captureMode
+                c.resolutionIndex = src.resolution === "640x480" ? 0
+                    : src.resolution === "1920x1080" ? 2 : 1
+            }
+            camerasChanged()
+        }
+    }
+
     background: Rectangle {
         color: Material.dialogColor
         border.color: Material.dividerColor
@@ -586,6 +605,21 @@ Popup {
                 Material.background: "#1976D2"
                 Material.foreground: "#ffffff"
                 onClicked: {
+                    var resolutions = ["640x480", "1280x720", "1920x1080"]
+                    var camsOut = []
+                    for (var i = 0; i < cameras.length; i++) {
+                        var c = cameras[i]
+                        camsOut.push({
+                            id: "camera_" + i,
+                            device_path: c.device,
+                            enabled: c.active,
+                            capture_mode: c.captureMode,
+                            "function": c.func,
+                            resolution: resolutions[c.resolutionIndex] || "1280x720",
+                            jpeg_quality: 85
+                        })
+                    }
+                    backend.updateCameraConfig(camsOut)
                     applied()
                     cameraSetupDialog.close()
                 }

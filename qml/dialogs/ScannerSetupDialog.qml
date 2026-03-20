@@ -24,6 +24,15 @@ Popup {
     signal applied()
     signal cancelled()
 
+    onOpened: backend.fetchScannerConfig()
+
+    Connections {
+        target: backend
+        function onScannerConfigReady(config) {
+            scannerConnected = config.connected || false
+        }
+    }
+
     background: Rectangle {
         color: Material.dialogColor
         border.color: Material.dividerColor
@@ -362,6 +371,16 @@ Popup {
                 Material.background: "#1976D2"
                 Material.foreground: "#ffffff"
                 onClicked: {
+                    var mappings = []
+                    for (var i = 0; i < fieldMappings.length; i++) {
+                        mappings.push({
+                            position: fieldMappings[i].position,
+                            metadata_field: fieldMappings[i].mapsTo
+                        })
+                    }
+                    backend.updateScannerConfig({
+                        field_mappings: mappings
+                    })
                     applied()
                     scannerSetupDialog.close()
                 }

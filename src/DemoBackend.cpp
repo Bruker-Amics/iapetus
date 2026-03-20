@@ -48,9 +48,10 @@ DemoBackend::DemoBackend(QObject *parent)
     // Initialize demo config, metadata, spec stores
     initDemoConfig();
 
-    // Initialize demo user store and audit log
+    // Initialize demo stores
     initDemoUsers();
     initDemoAuditEntries();
+    initDemoPeripherals();
 
     // Immediately emit connected state on construction
     QTimer::singleShot(100, this, [this]() {
@@ -598,6 +599,187 @@ void DemoBackend::activateCompliance(const QString &adminUser, const QString &ad
     m_demoCurrentRole = QStringLiteral("administrator");
     m_demoCurrentDisplayName = displayName.isEmpty() ? adminUser : displayName;
     emit complianceActivated(true, QStringLiteral("DEMO-RECOVERY-KEY"), QString());
+}
+
+// --- Peripherals (Phase 5 Demo) ---
+
+void DemoBackend::fetchCameraConfig()
+{
+    emit cameraConfigReady(m_demoCameras);
+}
+
+void DemoBackend::updateCameraConfig(const QVariantList &cameras)
+{
+    m_demoCameras = cameras;
+    emit cameraConfigUpdateResult(true, QString());
+}
+
+void DemoBackend::captureImage(const QString &cameraId, int measurementId)
+{
+    QString path = QStringLiteral("2026/03/20/%1/%2.jpg").arg(measurementId).arg(cameraId);
+    emit imageCaptured(path, cameraId, measurementId);
+}
+
+void DemoBackend::fetchScannerConfig()
+{
+    emit scannerConfigReady(m_demoScannerConfig);
+}
+
+void DemoBackend::updateScannerConfig(const QVariantMap &config)
+{
+    for (auto it = config.constBegin(); it != config.constEnd(); ++it) {
+        m_demoScannerConfig[it.key()] = it.value();
+    }
+    emit scannerConfigUpdateResult(true, QString());
+}
+
+void DemoBackend::testScannerConnection(const QVariantMap &params)
+{
+    Q_UNUSED(params)
+    QVariantMap detail;
+    detail[QStringLiteral("success")] = true;
+    detail[QStringLiteral("device")] = QStringLiteral("/dev/ttyUSB0");
+    emit connectionTestResult(QStringLiteral("scanner"), true, detail);
+}
+
+void DemoBackend::fetchStorageConfig()
+{
+    emit storageConfigReady(m_demoStorageConfig);
+}
+
+void DemoBackend::updateStorageConfig(const QVariantMap &settings)
+{
+    for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
+        m_demoStorageConfig[it.key()] = it.value();
+    }
+    emit storageConfigUpdateResult(true, QString());
+}
+
+void DemoBackend::testDatabaseConnection(const QVariantMap &params)
+{
+    Q_UNUSED(params)
+    QVariantMap detail;
+    detail[QStringLiteral("success")] = true;
+    detail[QStringLiteral("server_version")] = QStringLiteral("SQLite 3.40.0 (Demo)");
+    emit connectionTestResult(QStringLiteral("database"), true, detail);
+}
+
+void DemoBackend::fetchPlcTags()
+{
+    QVariantMap tags;
+    tags[QStringLiteral("timestamp")] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    tags[QStringLiteral("connected")] = true;
+
+    QVariantMap inputs;
+    inputs[QStringLiteral("trigger")] = false;
+    inputs[QStringLiteral("method_id")] = 1;
+    inputs[QStringLiteral("duration")] = 10;
+    inputs[QStringLiteral("abort")] = false;
+    inputs[QStringLiteral("reset")] = false;
+    tags[QStringLiteral("input_tags")] = inputs;
+
+    QVariantMap outputs;
+    outputs[QStringLiteral("ready")] = true;
+    outputs[QStringLiteral("busy")] = false;
+    outputs[QStringLiteral("done")] = false;
+    outputs[QStringLiteral("fault")] = false;
+    outputs[QStringLiteral("fault_code")] = 0;
+    outputs[QStringLiteral("connected")] = true;
+    outputs[QStringLiteral("prox_ok")] = true;
+    tags[QStringLiteral("output_tags")] = outputs;
+
+    emit plcTagsReady(tags);
+}
+
+void DemoBackend::fetchProximity()
+{
+    emit proximityReady(true);
+}
+
+void DemoBackend::fetchReportTemplates()
+{
+    QVariantList templates;
+    QVariantMap t1;
+    t1[QStringLiteral("id")] = 1;
+    t1[QStringLiteral("name")] = QStringLiteral("Standard Report");
+    QVariantMap t2;
+    t2[QStringLiteral("id")] = 2;
+    t2[QStringLiteral("name")] = QStringLiteral("Detailed Report");
+    templates << t1 << t2;
+    emit reportTemplatesReady(templates);
+}
+
+void DemoBackend::exportReportPdf(int templateId, const QVariantList &measurementIds,
+                                    const QString &savePath)
+{
+    Q_UNUSED(templateId)
+    Q_UNUSED(measurementIds)
+    Q_UNUSED(savePath)
+    // Demo: no-op
+}
+
+void DemoBackend::fetchPushClientConfig()
+{
+    QVariantMap config;
+    config[QStringLiteral("enabled")] = false;
+    config[QStringLiteral("url")] = QString();
+    config[QStringLiteral("format")] = QStringLiteral("xml");
+    config[QStringLiteral("include_spectra")] = false;
+    emit pushClientConfigReady(config);
+}
+
+void DemoBackend::updatePushClientConfig(const QVariantMap &config)
+{
+    Q_UNUSED(config)
+    emit pushClientConfigUpdateResult(true, QString());
+}
+
+void DemoBackend::initDemoPeripherals()
+{
+    // Demo cameras
+    QVariantMap cam0;
+    cam0[QStringLiteral("id")] = QStringLiteral("camera_0");
+    cam0[QStringLiteral("device_path")] = QStringLiteral("/dev/video0");
+    cam0[QStringLiteral("enabled")] = true;
+    cam0[QStringLiteral("capture_mode")] = QStringLiteral("automatic");
+    cam0[QStringLiteral("function")] = QStringLiteral("overview");
+    cam0[QStringLiteral("resolution")] = QStringLiteral("1280x720");
+    QVariantMap cam1;
+    cam1[QStringLiteral("id")] = QStringLiteral("camera_1");
+    cam1[QStringLiteral("device_path")] = QStringLiteral("/dev/video1");
+    cam1[QStringLiteral("enabled")] = false;
+    cam1[QStringLiteral("capture_mode")] = QStringLiteral("manual");
+    cam1[QStringLiteral("function")] = QStringLiteral("detail");
+    cam1[QStringLiteral("resolution")] = QStringLiteral("1920x1080");
+    m_demoCameras = { cam0, cam1 };
+
+    // Demo scanner
+    m_demoScannerConfig[QStringLiteral("enabled")] = false;
+    m_demoScannerConfig[QStringLiteral("connection_type")] = QStringLiteral("usb");
+    m_demoScannerConfig[QStringLiteral("device_path")] = QStringLiteral("/dev/ttyUSB0");
+    m_demoScannerConfig[QStringLiteral("baud_rate")] = 9600;
+    m_demoScannerConfig[QStringLiteral("connected")] = false;
+
+    // Demo storage config
+    QVariantMap storage;
+    storage[QStringLiteral("base_dir")] = QStringLiteral("/var/lib/clymene/data");
+    m_demoStorageConfig[QStringLiteral("storage")] = storage;
+
+    QVariantMap exportCfg;
+    exportCfg[QStringLiteral("export_dir")] = QStringLiteral("/var/lib/clymene/export");
+    exportCfg[QStringLiteral("csv_delimiter")] = QStringLiteral(",");
+    m_demoStorageConfig[QStringLiteral("export")] = exportCfg;
+
+    QVariantMap retention;
+    retention[QStringLiteral("archive_retention_days")] = 365;
+    retention[QStringLiteral("auto_purge")] = false;
+    m_demoStorageConfig[QStringLiteral("retention")] = retention;
+
+    QVariantMap diskUsage;
+    diskUsage[QStringLiteral("total_gb")] = 500.0;
+    diskUsage[QStringLiteral("used_gb")] = 125.0;
+    diskUsage[QStringLiteral("usage_percent")] = 25.0;
+    m_demoStorageConfig[QStringLiteral("disk_usage")] = diskUsage;
 }
 
 void DemoBackend::initDemoAuditEntries()

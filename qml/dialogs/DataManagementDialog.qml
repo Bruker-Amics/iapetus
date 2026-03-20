@@ -61,6 +61,28 @@ Popup {
     signal applied()
     signal cancelled()
 
+    onOpened: backend.fetchStorageConfig()
+
+    Connections {
+        target: backend
+        function onStorageConfigReady(config) {
+            if (config.retention) {
+                archiveRetentionDays = config.retention.archive_retention_days || 90
+                autoPurge = config.retention.auto_purge || false
+                purgeAfterDays = config.retention.auto_purge_days || 365
+            }
+            if (config.disk_usage) {
+                // disk usage available for display
+            }
+        }
+        function onConnectionTestResult(target, success, detail) {
+            if (target === "database") {
+                connectionTestRun = true
+                connectionTestPassed = success
+            }
+        }
+    }
+
     background: Rectangle {
         color: Material.dialogColor
         border.color: Material.dividerColor
@@ -715,6 +737,13 @@ Popup {
                 Material.background: "#1976D2"
                 Material.foreground: "#ffffff"
                 onClicked: {
+                    backend.updateStorageConfig({
+                        retention: {
+                            archive_retention_days: archiveRetentionDays,
+                            auto_purge: autoPurge,
+                            auto_purge_days: purgeAfterDays
+                        }
+                    })
                     applied()
                     dataManagementDialog.close()
                 }

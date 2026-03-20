@@ -82,6 +82,24 @@ public:
     Q_INVOKABLE void activateCompliance(const QString &adminUser, const QString &adminPass,
                                          const QString &displayName);
 
+    // Peripheral methods (Phase 5)
+    Q_INVOKABLE void fetchCameraConfig();
+    Q_INVOKABLE void updateCameraConfig(const QVariantList &cameras);
+    Q_INVOKABLE void captureImage(const QString &cameraId, int measurementId);
+    Q_INVOKABLE void fetchScannerConfig();
+    Q_INVOKABLE void updateScannerConfig(const QVariantMap &config);
+    Q_INVOKABLE void testScannerConnection(const QVariantMap &params);
+    Q_INVOKABLE void fetchStorageConfig();
+    Q_INVOKABLE void updateStorageConfig(const QVariantMap &settings);
+    Q_INVOKABLE void testDatabaseConnection(const QVariantMap &params);
+    Q_INVOKABLE void fetchPlcTags();
+    Q_INVOKABLE void fetchProximity();
+    Q_INVOKABLE void fetchReportTemplates();
+    Q_INVOKABLE void exportReportPdf(int templateId, const QVariantList &measurementIds,
+                                      const QString &savePath);
+    Q_INVOKABLE void fetchPushClientConfig();
+    Q_INVOKABLE void updatePushClientConfig(const QVariantMap &config);
+
 signals:
     // WebSocket event signals
     void statusUpdated(const Status &status);
@@ -138,6 +156,20 @@ signals:
     void auditValidationResult(const QVariantMap &result);
     void currentUserReady(const QString &username, const QString &role, const QString &displayName);
     void complianceActivated(bool success, const QString &recoveryKey, const QString &error);
+
+    // Peripheral signals (Phase 5)
+    void cameraConfigReady(const QVariantList &cameras);
+    void cameraConfigUpdateResult(bool success, const QString &error);
+    void imageCaptured(const QString &path, const QString &cameraId, int measurementId);
+    void scannerConfigReady(const QVariantMap &config);
+    void scannerConfigUpdateResult(bool success, const QString &error);
+    void storageConfigReady(const QVariantMap &config);
+    void storageConfigUpdateResult(bool success, const QString &error);
+    void plcTagsReady(const QVariantMap &tags);
+    void proximityReady(bool detected);
+    void reportTemplatesReady(const QVariantList &templates);
+    void pushClientConfigReady(const QVariantMap &config);
+    void pushClientConfigUpdateResult(bool success, const QString &error);
 
 private slots:
     void onWebSocketConnected();

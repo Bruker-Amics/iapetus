@@ -1056,6 +1056,209 @@ void BackendClient::activateCompliance(const QString &adminUser, const QString &
     });
 }
 
+// --- Peripherals (Phase 5) ---
+
+void BackendClient::fetchCameraConfig()
+{
+    auto *reply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/camera/config"));
+    if (!reply) return;
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) { reply->deleteLater(); return; }
+        auto json = parseJsonReply(reply);
+        emit cameraConfigReady(json[QLatin1String("cameras")].toArray().toVariantList());
+    });
+}
+
+void BackendClient::updateCameraConfig(const QVariantList &cameras)
+{
+    QJsonObject body;
+    body[QLatin1String("cameras")] = QJsonArray::fromVariantList(cameras);
+    auto *reply = makeRequest(QStringLiteral("PUT"), QStringLiteral("/api/v1/camera/config"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        bool ok = reply->error() == QNetworkReply::NoError;
+        auto json = parseJsonReply(reply);
+        emit cameraConfigUpdateResult(ok, ok ? QString() : json[QLatin1String("detail")].toString());
+    });
+}
+
+void BackendClient::captureImage(const QString &cameraId, int measurementId)
+{
+    QJsonObject body;
+    body[QLatin1String("camera_id")] = cameraId;
+    body[QLatin1String("measurement_id")] = measurementId;
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/camera/capture"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) { reply->deleteLater(); return; }
+        auto json = parseJsonReply(reply);
+        emit imageCaptured(json[QLatin1String("image_path")].toString(),
+                          json[QLatin1String("camera_id")].toString(),
+                          json[QLatin1String("measurement_id")].toInt());
+    });
+}
+
+void BackendClient::fetchScannerConfig()
+{
+    auto *reply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/scanner/config"));
+    if (!reply) return;
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) { reply->deleteLater(); return; }
+        auto json = parseJsonReply(reply);
+        emit scannerConfigReady(json.toVariantMap());
+    });
+}
+
+void BackendClient::updateScannerConfig(const QVariantMap &config)
+{
+    QJsonObject body = QJsonObject::fromVariantMap(config);
+    auto *reply = makeRequest(QStringLiteral("PUT"), QStringLiteral("/api/v1/scanner/config"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        bool ok = reply->error() == QNetworkReply::NoError;
+        auto json = parseJsonReply(reply);
+        emit scannerConfigUpdateResult(ok, ok ? QString() : json[QLatin1String("detail")].toString());
+    });
+}
+
+void BackendClient::testScannerConnection(const QVariantMap &params)
+{
+    QJsonObject body = QJsonObject::fromVariantMap(params);
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/scanner/test"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        auto json = parseJsonReply(reply);
+        bool success = json[QLatin1String("success")].toBool();
+        emit connectionTestResult(QStringLiteral("scanner"), success, json.toVariantMap());
+    });
+}
+
+void BackendClient::fetchStorageConfig()
+{
+    auto *reply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/config/storage"));
+    if (!reply) return;
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) { reply->deleteLater(); return; }
+        auto json = parseJsonReply(reply);
+        emit storageConfigReady(json.toVariantMap());
+    });
+}
+
+void BackendClient::updateStorageConfig(const QVariantMap &settings)
+{
+    QJsonObject body = QJsonObject::fromVariantMap(settings);
+    auto *reply = makeRequest(QStringLiteral("PUT"), QStringLiteral("/api/v1/config/storage"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        bool ok = reply->error() == QNetworkReply::NoError;
+        auto json = parseJsonReply(reply);
+        emit storageConfigUpdateResult(ok, ok ? QString() : json[QLatin1String("detail")].toString());
+    });
+}
+
+void BackendClient::testDatabaseConnection(const QVariantMap &params)
+{
+    QJsonObject body = QJsonObject::fromVariantMap(params);
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/config/test-database"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        auto json = parseJsonReply(reply);
+        bool success = json[QLatin1String("success")].toBool();
+        emit connectionTestResult(QStringLiteral("database"), success, json.toVariantMap());
+    });
+}
+
+void BackendClient::fetchPlcTags()
+{
+    auto *reply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/plc/tags"));
+    if (!reply) return;
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) { reply->deleteLater(); return; }
+        auto json = parseJsonReply(reply);
+        emit plcTagsReady(json.toVariantMap());
+    });
+}
+
+void BackendClient::fetchProximity()
+{
+    auto *reply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/plc/proximity"));
+    if (!reply) return;
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) { reply->deleteLater(); return; }
+        auto json = parseJsonReply(reply);
+        emit proximityReady(json[QLatin1String("sample_detected")].toBool());
+    });
+}
+
+void BackendClient::fetchReportTemplates()
+{
+    auto *reply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/xapi/report-templates"));
+    if (!reply) return;
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) { reply->deleteLater(); return; }
+        auto json = parseJsonReply(reply);
+        emit reportTemplatesReady(json[QLatin1String("templates")].toArray().toVariantList());
+    });
+}
+
+void BackendClient::exportReportPdf(int templateId, const QVariantList &measurementIds,
+                                      const QString &savePath)
+{
+    QStringList idStrings;
+    for (const auto &id : measurementIds) {
+        idStrings.append(QString::number(id.toInt()));
+    }
+    QVariantMap params;
+    params[QStringLiteral("template_id")] = templateId;
+    params[QStringLiteral("measurement_ids")] = idStrings.join(QStringLiteral(","));
+
+    auto *reply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/xapi/report-pdf"),
+                              QByteArray(), params);
+    if (!reply) return;
+    connect(reply, &QNetworkReply::finished, this, [reply, savePath]() {
+        if (reply->error() != QNetworkReply::NoError) { reply->deleteLater(); return; }
+        QByteArray data = reply->readAll();
+        reply->deleteLater();
+        if (!savePath.isEmpty()) {
+            QFile file(savePath);
+            if (file.open(QIODevice::WriteOnly)) {
+                file.write(data);
+                file.close();
+            }
+        }
+    });
+}
+
+void BackendClient::fetchPushClientConfig()
+{
+    auto *reply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/xapi/push-client"));
+    if (!reply) return;
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) { reply->deleteLater(); return; }
+        auto json = parseJsonReply(reply);
+        emit pushClientConfigReady(json.toVariantMap());
+    });
+}
+
+void BackendClient::updatePushClientConfig(const QVariantMap &config)
+{
+    QJsonObject body = QJsonObject::fromVariantMap(config);
+    auto *reply = makeRequest(QStringLiteral("PUT"), QStringLiteral("/api/v1/xapi/push-client"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        bool ok = reply->error() == QNetworkReply::NoError;
+        auto json = parseJsonReply(reply);
+        emit pushClientConfigUpdateResult(ok, ok ? QString() : json[QLatin1String("detail")].toString());
+    });
+}
+
 // --- WebSocket ---
 
 void BackendClient::setupWebSocket()
