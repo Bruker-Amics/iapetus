@@ -28,7 +28,8 @@ public:
 
     // Same Q_INVOKABLE interface as BackendClient
     Q_INVOKABLE void connectToBackend();
-    Q_INVOKABLE void triggerMeasurement(int methodId, int duration);
+    Q_INVOKABLE void triggerMeasurement(int methodId, int duration,
+                                         const QVariantMap &metadata = QVariantMap());
     Q_INVOKABLE void resetFault();
     Q_INVOKABLE void fetchHistory(const QVariantMap &params);
     Q_INVOKABLE void fetchMeasurement(int id);
@@ -59,6 +60,11 @@ signals:
     void historyReady(const QVariantList &results);
     void trendsReady(const QVariantList &points);
     void statisticsReady(const Statistics &stats);
+    void diskWarning(int usagePercent, double totalGb, double usedGb);
+    void abortComplete(const QString &mode);
+    void proximityChanged(bool sampleDetected);
+    void cameraCaptured(const QString &imagePath, const QString &cameraId, int measurementId);
+    void scannerDataReceived(const QVariantMap &fields);
     void loginResult(bool success, const QString &error,
                      const QString &username, const QString &role,
                      const QString &displayName, bool mustChangePassword);
@@ -98,6 +104,8 @@ private:
     bool m_nextPassFail = true; // Alternates each measurement
     MethodListModel m_methodsModel;
     HistoryListModel m_historyModel;
+
+    QVariantMap m_lastMetadata;
 
     // Demo user store (in-memory)
     QVariantList m_demoUsers;

@@ -3,6 +3,7 @@
 #include "BackendClient.h"
 #include "Config.h"
 
+#include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -28,12 +29,190 @@ bool BackendClient::isConnected() const
     return m_connected;
 }
 
+// --- Private helpers ---
+
+QNetworkReply *BackendClient::makeRequest(const QString &method, const QString &path,
+                                           const QByteArray &body)
+{
+    QNetworkRequest request(buildUrl(path));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    if (!m_authToken.isEmpty()) {
+        request.setRawHeader("Authorization", ("Bearer " + m_authToken).toUtf8());
+    }
+
+    if (method == QLatin1String("GET"))    return m_networkManager.get(request);
+    if (method == QLatin1String("POST"))   return m_networkManager.post(request, body);
+    if (method == QLatin1String("PUT"))    return m_networkManager.put(request, body);
+    if (method == QLatin1String("DELETE")) return m_networkManager.deleteResource(request);
+    return nullptr;
+}
+
+QJsonObject BackendClient::parseJsonReply(QNetworkReply *reply)
+{
+    QByteArray data = reply->readAll();
+    reply->deleteLater();
+    QJsonDocument doc = QJsonDocument::fromJson(data);
+    return doc.object();
+}
+
+QUrlQuery BackendClient::buildQuery(const QVariantMap &params) const
+{
+    QUrlQuery query;
+    for (auto it = params.constBegin(); it != params.constEnd(); ++it) {
+        query.addQueryItem(it.key(), it.value().toString());
+    }
+    return query;
+}
+
+MeasurementResult BackendClient::parseMeasurementResult(const QJsonObject &json)
+{
+    MeasurementResult result;
+    result.measurementId = json[QLatin1String("measurement_id")].toInt();
+    result.timestamp = json[QLatin1String("timestamp")].toString();
+    result.methodName = json[QLatin1String("method_name")].toString();
+    result.durationS = json[QLatin1String("duration_s")].toInt();
+    result.gradeName = json[QLatin1String("grade_name")].toString();
+    result.gradeMatch = json[QLatin1String("grade_match")].toDouble();
+    result.passFail = json[QLatin1String("pass_fail")].toBool();
+    result.triggerSource = json[QLatin1String("trigger_source")].toString();
+    result.resultType = json[QLatin1String("result_type")].toString(QStringLiteral("concentration"));
+    result.isAveraged = json[QLatin1String("is_averaged")].toBool();
+    result.averageCount = json[QLatin1String("average_count")].toInt(1);
+
+    // metadata
+    QJsonObject metaObj = json[QLatin1String("metadata")].toObject();
+    for (auto it = metaObj.begin(); it != metaObj.end(); ++it) {
+        result.metadata[it.key()] = it.value().toVariant();
+    }
+
+    // captured_images
+    for (const auto &img : json[QLatin1String("captured_images")].toArray()) {
+        result.capturedImages.append(img.toString());
+    }
+
+    // GPS
+    result.gpsLatitude = json[QLatin1String("gps_latitude")].isNull()
+                             ? qQNaN() : json[QLatin1String("gps_latitude")].toDouble();
+    result.gpsLongitude = json[QLatin1String("gps_longitude")].isNull()
+                              ? qQNaN() : json[QLatin1String("gps_longitude")].toDouble();
+
+    // xmet_additional_info
+    QJsonObject addlObj = json[QLatin1String("xmet_additional_info")].toObject();
+    for (auto it = addlObj.begin(); it != addlObj.end(); ++it) {
+        result.xmetAdditionalInfo[it.key()] = it.value().toVariant();
+    }
+
+    // elements
+    QVariantList elements;
+    for (const auto &el : json[QLatin1String("elements")].toArray()) {
+        QJsonObject elObj = el.toObject();
+        QVariantMap elementMap;
+        elementMap[QStringLiteral("symbol")] = elObj[QLatin1String("symbol")].toString();
+        elementMap[QStringLiteral("concentration")] = elObj[QLatin1String("concentration")].toDouble();
+        elementMap[QStringLiteral("stdDev")] = elObj[QLatin1String("std_dev")].toDouble();
+        elementMap[QStringLiteral("unit")] = elObj[QLatin1String("unit")].toString();
+        elements.append(elementMap);
+    }
+    result.elements = elements;
+
+    // spectra
+    QVariantList spectra;
+    for (const auto &sp : json[QLatin1String("spectra")].toArray()) {
+        QJsonObject spObj = sp.toObject();
+        QVariantMap specMap;
+        specMap[QStringLiteral("conditionIndex")] = spObj[QLatin1String("condition_index")].toInt();
+        specMap[QStringLiteral("voltageKv")] = spObj[QLatin1String("voltage_kv")].toInt();
+        specMap[QStringLiteral("currentUa")] = spObj[QLatin1String("current_ua")].toInt();
+        specMap[QStringLiteral("liveTimeS")] = spObj[QLatin1String("live_time_s")].toInt();
+        specMap[QStringLiteral("slope")] = spObj[QLatin1String("slope")].toInt();
+        specMap[QStringLiteral("intercept")] = spObj[QLatin1String("intercept")].toInt();
+        QVariantList counts;
+        for (const auto &c : spObj[QLatin1String("counts")].toArray()) {
+            counts.append(c.toInt());
+        }
+        specMap[QStringLiteral("counts")] = counts;
+        spectra.append(specMap);
+    }
+    result.spectra = spectra;
+
+    return result;
+}
+
+// --- Connection lifecycle ---
+
 void BackendClient::connectToBackend()
 {
-    // TODO: Fetch /api/v1/health to check backend availability and compliance mode.
-    //       Then fetch /api/v1/status and /api/v1/methods.
-    //       Open WebSocket to /api/v1/ws.
-    //       If compliance mode is active, emit signal to show login dialog.
+    // Step 1: GET /api/v1/health
+    auto *reply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/health"));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) {
+            reply->deleteLater();
+            m_connected = false;
+            emit backendConnected(false);
+            m_reconnectTimer.start();
+            return;
+        }
+        auto healthJson = parseJsonReply(reply);
+        bool compliance = healthJson[QLatin1String("compliance_mode")].toBool();
+
+        // Step 2: GET /api/v1/status
+        auto *statusReply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/status"));
+        if (!statusReply) return;
+
+        connect(statusReply, &QNetworkReply::finished, this, [this, statusReply, compliance]() {
+            if (statusReply->error() != QNetworkReply::NoError) {
+                statusReply->deleteLater();
+                m_reconnectTimer.start();
+                return;
+            }
+            auto statusJson = parseJsonReply(statusReply);
+
+            Status status;
+            status.state = statusJson[QLatin1String("state")].toString();
+            status.xmetConnected = statusJson[QLatin1String("xmet_connected")].toBool();
+            status.plcConnected = statusJson[QLatin1String("plc_connected")].toBool();
+            status.proximityOk = statusJson[QLatin1String("proximity_ok")].toBool();
+            status.faultCode = statusJson[QLatin1String("fault_code")].toInt();
+            status.faultMessage = statusJson[QLatin1String("fault_message")].toString();
+            status.xmetSerial = statusJson[QLatin1String("xmet_serial")].toString();
+            status.xmetModel = statusJson[QLatin1String("xmet_model")].toString();
+            status.xmetFirmware = statusJson[QLatin1String("xmet_firmware")].toString();
+            status.uptimeS = statusJson[QLatin1String("uptime_s")].toDouble();
+            status.complianceMode = compliance;
+            m_lastStatus = status;
+            emit statusUpdated(status);
+
+            // Step 3: GET /api/v1/methods
+            auto *methodsReply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/methods"));
+            if (!methodsReply) return;
+
+            connect(methodsReply, &QNetworkReply::finished, this, [this, methodsReply]() {
+                if (methodsReply->error() != QNetworkReply::NoError) {
+                    methodsReply->deleteLater();
+                    m_reconnectTimer.start();
+                    return;
+                }
+                auto methodsJson = parseJsonReply(methodsReply);
+                QVector<Method> methods;
+                for (const auto &m : methodsJson[QLatin1String("methods")].toArray()) {
+                    Method method;
+                    method.id = m.toObject()[QLatin1String("id")].toInt();
+                    method.name = m.toObject()[QLatin1String("name")].toString();
+                    methods.append(method);
+                }
+                m_methodsModel.setMethods(methods);
+
+                // Step 4: Open WebSocket
+                openWebSocket();
+
+                m_connected = true;
+                emit backendConnected(true);
+                m_reconnectTimer.stop();
+            });
+        });
+    });
 }
 
 void BackendClient::reconnect()
@@ -52,142 +231,435 @@ void BackendClient::reconnect()
         emit backendConnected(false);
     }
 
-    // Clear auth state -- new backend may have different compliance config
+    // Clear auth state
     m_authToken.clear();
 
     // Connect to backend at the (potentially updated) address
     connectToBackend();
 }
 
-void BackendClient::triggerMeasurement(int methodId, int duration)
+// --- Commands ---
+
+void BackendClient::triggerMeasurement(int methodId, int duration, const QVariantMap &metadata)
 {
-    // TODO: POST /api/v1/measure with JSON body:
-    //       { "method_id": methodId, "duration_s": duration, "trigger_source": "MANUAL" }
-    Q_UNUSED(methodId)
-    Q_UNUSED(duration)
+    QJsonObject body;
+    body[QLatin1String("method_id")] = methodId;
+    body[QLatin1String("duration_s")] = duration;
+    body[QLatin1String("trigger_source")] = QStringLiteral("MANUAL");
+    if (!metadata.isEmpty()) {
+        QJsonObject metaJson;
+        for (auto it = metadata.constBegin(); it != metadata.constEnd(); ++it) {
+            metaJson[it.key()] = QJsonValue::fromVariant(it.value());
+        }
+        body[QLatin1String("metadata")] = metaJson;
+    }
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/measure"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (reply) {
+        connect(reply, &QNetworkReply::finished, reply, &QNetworkReply::deleteLater);
+    }
 }
 
 void BackendClient::resetFault()
 {
-    // TODO: POST /api/v1/reset
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/reset"));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() == QNetworkReply::NoError) {
+            auto json = parseJsonReply(reply);
+            m_lastStatus.state = json[QLatin1String("state")].toString(QStringLiteral("IDLE"));
+            m_lastStatus.faultCode = 0;
+            m_lastStatus.faultMessage.clear();
+            emit statusUpdated(m_lastStatus);
+        } else {
+            reply->deleteLater();
+        }
+    });
 }
+
+// --- Results ---
 
 void BackendClient::fetchHistory(const QVariantMap &params)
 {
-    // TODO: GET /api/v1/results/history with query parameters from params map.
-    //       On success, parse JSON array and emit historyReady().
-    Q_UNUSED(params)
+    QUrl url = buildUrl(QStringLiteral("/api/v1/results/history"));
+    url.setQuery(buildQuery(params));
+
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    if (!m_authToken.isEmpty()) {
+        request.setRawHeader("Authorization", ("Bearer " + m_authToken).toUtf8());
+    }
+    auto *reply = m_networkManager.get(request);
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) {
+            reply->deleteLater();
+            return;
+        }
+        auto json = parseJsonReply(reply);
+        QJsonArray items = json[QLatin1String("results")].toArray();
+        QVariantList results;
+        QVector<MeasurementSummary> summaries;
+
+        for (const auto &item : items) {
+            QJsonObject obj = item.toObject();
+
+            QVariantMap resultMap;
+            resultMap[QStringLiteral("measurementId")] = obj[QLatin1String("measurement_id")].toInt();
+            resultMap[QStringLiteral("timestamp")] = obj[QLatin1String("timestamp")].toString();
+            resultMap[QStringLiteral("methodName")] = obj[QLatin1String("method_name")].toString();
+            resultMap[QStringLiteral("gradeName")] = obj[QLatin1String("grade_name")].toString();
+            resultMap[QStringLiteral("gradeMatch")] = obj[QLatin1String("grade_match")].toDouble();
+            resultMap[QStringLiteral("passFail")] = obj[QLatin1String("pass_fail")].toBool();
+            resultMap[QStringLiteral("triggerSource")] = obj[QLatin1String("trigger_source")].toString();
+
+            // Include metadata if present
+            QJsonObject metaObj = obj[QLatin1String("metadata")].toObject();
+            if (!metaObj.isEmpty()) {
+                QVariantMap meta;
+                for (auto it = metaObj.begin(); it != metaObj.end(); ++it) {
+                    meta[it.key()] = it.value().toVariant();
+                }
+                resultMap[QStringLiteral("metadata")] = meta;
+            }
+
+            results.append(resultMap);
+
+            MeasurementSummary summary;
+            summary.measurementId = obj[QLatin1String("measurement_id")].toInt();
+            summary.timestamp = obj[QLatin1String("timestamp")].toString();
+            summary.methodName = obj[QLatin1String("method_name")].toString();
+            summary.gradeName = obj[QLatin1String("grade_name")].toString();
+            summary.gradeMatch = obj[QLatin1String("grade_match")].toDouble();
+            summary.passFail = obj[QLatin1String("pass_fail")].toBool();
+            summary.triggerSource = obj[QLatin1String("trigger_source")].toString();
+            summaries.append(summary);
+        }
+
+        m_historyModel.setSummaries(summaries);
+        emit historyReady(results);
+    });
 }
 
 void BackendClient::fetchMeasurement(int id)
 {
-    // TODO: GET /api/v1/results/{id} with full spectra.
-    //       On success, parse JSON and emit measurementComplete().
-    Q_UNUSED(id)
+    auto *reply = makeRequest(QStringLiteral("GET"),
+                              QStringLiteral("/api/v1/results/%1").arg(id));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) {
+            reply->deleteLater();
+            return;
+        }
+        auto json = parseJsonReply(reply);
+        MeasurementResult result = parseMeasurementResult(json);
+        emit measurementComplete(result);
+    });
 }
 
 void BackendClient::fetchElementTrends(const QString &element, const QVariantMap &params)
 {
-    // TODO: GET /api/v1/results/trends?element=<element> with additional params.
-    //       On success, parse JSON array and emit trendsReady().
-    Q_UNUSED(element)
-    Q_UNUSED(params)
+    QVariantMap queryParams = params;
+    queryParams[QStringLiteral("element")] = element;
+
+    QUrl url = buildUrl(QStringLiteral("/api/v1/results/trends"));
+    url.setQuery(buildQuery(queryParams));
+
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    if (!m_authToken.isEmpty()) {
+        request.setRawHeader("Authorization", ("Bearer " + m_authToken).toUtf8());
+    }
+    auto *reply = m_networkManager.get(request);
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) {
+            reply->deleteLater();
+            return;
+        }
+        auto json = parseJsonReply(reply);
+        QJsonArray points = json[QLatin1String("points")].toArray();
+        QVariantList trendPoints;
+        for (const auto &pt : points) {
+            QJsonObject ptObj = pt.toObject();
+            QVariantMap pointMap;
+            pointMap[QStringLiteral("timestamp")] = ptObj[QLatin1String("timestamp")].toString();
+            pointMap[QStringLiteral("concentration")] = ptObj[QLatin1String("concentration")].toDouble();
+            pointMap[QStringLiteral("stdDev")] = ptObj[QLatin1String("std_dev")].toDouble();
+            trendPoints.append(pointMap);
+        }
+        emit trendsReady(trendPoints);
+    });
 }
 
 void BackendClient::fetchStatistics(const QVariantMap &params)
 {
-    // TODO: GET /api/v1/results/statistics with query parameters.
-    //       On success, parse JSON and emit statisticsReady().
-    Q_UNUSED(params)
+    QUrl url = buildUrl(QStringLiteral("/api/v1/results/statistics"));
+    url.setQuery(buildQuery(params));
+
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    if (!m_authToken.isEmpty()) {
+        request.setRawHeader("Authorization", ("Bearer " + m_authToken).toUtf8());
+    }
+    auto *reply = m_networkManager.get(request);
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) {
+            reply->deleteLater();
+            return;
+        }
+        auto json = parseJsonReply(reply);
+        Statistics stats;
+        stats.totalMeasurements = json[QLatin1String("total_measurements")].toInt();
+        stats.passCount = json[QLatin1String("pass_count")].toInt();
+        stats.failCount = json[QLatin1String("fail_count")].toInt();
+
+        QJsonObject byMethod = json[QLatin1String("by_method")].toObject();
+        for (auto it = byMethod.begin(); it != byMethod.end(); ++it) {
+            stats.byMethod[it.key()] = it.value().toInt();
+        }
+        QJsonObject byTrigger = json[QLatin1String("by_trigger")].toObject();
+        for (auto it = byTrigger.begin(); it != byTrigger.end(); ++it) {
+            stats.byTrigger[it.key()] = it.value().toInt();
+        }
+        emit statisticsReady(stats);
+    });
 }
 
 void BackendClient::exportCsv(const QVariantMap &params, const QString &savePath)
 {
-    // TODO: GET /api/v1/results/export?format=csv with query parameters.
-    //       Save response body to savePath.
-    Q_UNUSED(params)
-    Q_UNUSED(savePath)
+    QVariantMap queryParams = params;
+    queryParams[QStringLiteral("format")] = QStringLiteral("csv");
+
+    QUrl url = buildUrl(QStringLiteral("/api/v1/results/export"));
+    url.setQuery(buildQuery(queryParams));
+
+    QNetworkRequest request(url);
+    if (!m_authToken.isEmpty()) {
+        request.setRawHeader("Authorization", ("Bearer " + m_authToken).toUtf8());
+    }
+    auto *reply = m_networkManager.get(request);
+
+    connect(reply, &QNetworkReply::finished, this, [reply, savePath]() {
+        if (reply->error() != QNetworkReply::NoError) {
+            reply->deleteLater();
+            return;
+        }
+        QByteArray data = reply->readAll();
+        reply->deleteLater();
+
+        if (!savePath.isEmpty()) {
+            QFile file(savePath);
+            if (file.open(QIODevice::WriteOnly)) {
+                file.write(data);
+                file.close();
+            }
+        }
+    });
 }
+
+// --- Authentication ---
 
 void BackendClient::login(const QString &username, const QString &password)
 {
-    // TODO: POST /api/v1/auth/login with JSON body.
-    //       On success, store JWT in m_authToken (in-memory only, never written to disk).
-    //       Parse response: { token, user: { username, role, display_name, must_change_password } }
-    //       Emit loginResult(true, "", username, role, displayName, mustChangePassword).
-    //       On failure, emit loginResult(false, errorMessage, "", "", "", false).
-    Q_UNUSED(username)
-    Q_UNUSED(password)
+    QJsonObject body;
+    body[QLatin1String("username")] = username;
+    body[QLatin1String("password")] = password;
+
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/auth/login"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        auto json = parseJsonReply(reply);
+
+        if (reply->error() != QNetworkReply::NoError) {
+            QString error = json[QLatin1String("detail")].toString(
+                QStringLiteral("Authentication failed"));
+            emit loginResult(false, error, QString(), QString(), QString(), false);
+            return;
+        }
+
+        m_authToken = json[QLatin1String("token")].toString();
+        QJsonObject user = json[QLatin1String("user")].toObject();
+        QString uname = user[QLatin1String("username")].toString();
+        QString role = user[QLatin1String("role")].toString();
+        QString displayName = user[QLatin1String("display_name")].toString();
+        bool mustChange = user[QLatin1String("must_change_password")].toBool();
+
+        emit loginResult(true, QString(), uname, role, displayName, mustChange);
+    });
 }
 
 void BackendClient::logout()
 {
-    // TODO: POST /api/v1/auth/logout.
-    //       Clear m_authToken.
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/auth/logout"));
+    if (reply) {
+        connect(reply, &QNetworkReply::finished, reply, &QNetworkReply::deleteLater);
+    }
     m_authToken.clear();
 }
 
 void BackendClient::changePassword(const QString &currentPassword, const QString &newPassword)
 {
-    // TODO: POST /api/v1/auth/change-password with { current_password, new_password }
-    //       On success, emit passwordChanged(true, "").
-    //       On failure, emit passwordChanged(false, errorMessage).
-    Q_UNUSED(currentPassword)
-    Q_UNUSED(newPassword)
+    QJsonObject body;
+    body[QLatin1String("current_password")] = currentPassword;
+    body[QLatin1String("new_password")] = newPassword;
+
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/auth/change-password"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        auto json = parseJsonReply(reply);
+        if (reply->error() == QNetworkReply::NoError) {
+            emit passwordChanged(true, QString());
+        } else {
+            QString error = json[QLatin1String("detail")].toString(
+                QStringLiteral("Password change failed"));
+            emit passwordChanged(false, error);
+        }
+    });
 }
+
+// --- User management ---
 
 void BackendClient::fetchUsers()
 {
-    // TODO: GET /api/v1/users
-    //       Parse JSON array of user objects.
-    //       Emit usersReady(userList).
+    auto *reply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/users"));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) {
+            reply->deleteLater();
+            return;
+        }
+        auto json = parseJsonReply(reply);
+        QJsonArray usersArr = json[QLatin1String("users")].toArray();
+        QVariantList users;
+        for (const auto &u : usersArr) {
+            QJsonObject uObj = u.toObject();
+            QVariantMap userMap;
+            userMap[QStringLiteral("username")] = uObj[QLatin1String("username")].toString();
+            userMap[QStringLiteral("displayName")] = uObj[QLatin1String("display_name")].toString();
+            userMap[QStringLiteral("role")] = uObj[QLatin1String("role")].toString();
+            userMap[QStringLiteral("status")] = uObj[QLatin1String("status")].toString();
+            userMap[QStringLiteral("lastLogin")] = uObj[QLatin1String("last_login")].toString();
+            userMap[QStringLiteral("failedAttempts")] = uObj[QLatin1String("failed_attempts")].toInt();
+            users.append(userMap);
+        }
+        emit usersReady(users);
+    });
 }
 
 void BackendClient::createUser(const QString &username, const QString &displayName,
                                const QString &role, const QString &password)
 {
-    // TODO: POST /api/v1/users with { username, display_name, role, password }
-    //       On success, emit userCreated(true, "").
-    //       On failure, emit userCreated(false, errorMessage).
-    Q_UNUSED(username)
-    Q_UNUSED(displayName)
-    Q_UNUSED(role)
-    Q_UNUSED(password)
+    QJsonObject body;
+    body[QLatin1String("username")] = username;
+    body[QLatin1String("display_name")] = displayName;
+    body[QLatin1String("role")] = role;
+    body[QLatin1String("password")] = password;
+
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/users"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        auto json = parseJsonReply(reply);
+        if (reply->error() == QNetworkReply::NoError) {
+            emit userCreated(true, QString());
+        } else {
+            emit userCreated(false, json[QLatin1String("detail")].toString(
+                QStringLiteral("Failed to create user")));
+        }
+    });
 }
 
 void BackendClient::updateUser(const QString &username, const QVariantMap &changes)
 {
-    // TODO: PUT /api/v1/users/{username} with changes map
-    //       On success, emit userUpdated(true, "").
-    //       On failure, emit userUpdated(false, errorMessage).
-    Q_UNUSED(username)
-    Q_UNUSED(changes)
+    QJsonObject body;
+    for (auto it = changes.constBegin(); it != changes.constEnd(); ++it) {
+        body[it.key()] = QJsonValue::fromVariant(it.value());
+    }
+
+    auto *reply = makeRequest(QStringLiteral("PUT"),
+                              QStringLiteral("/api/v1/users/%1").arg(username),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        auto json = parseJsonReply(reply);
+        if (reply->error() == QNetworkReply::NoError) {
+            emit userUpdated(true, QString());
+        } else {
+            emit userUpdated(false, json[QLatin1String("detail")].toString(
+                QStringLiteral("Failed to update user")));
+        }
+    });
 }
 
 void BackendClient::unlockUser(const QString &username)
 {
-    // TODO: POST /api/v1/users/{username}/unlock
-    //       On success, emit userUnlocked(true, "").
-    //       On failure, emit userUnlocked(false, errorMessage).
-    Q_UNUSED(username)
+    auto *reply = makeRequest(QStringLiteral("POST"),
+                              QStringLiteral("/api/v1/users/%1/unlock").arg(username));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        auto json = parseJsonReply(reply);
+        if (reply->error() == QNetworkReply::NoError) {
+            emit userUnlocked(true, QString());
+        } else {
+            emit userUnlocked(false, json[QLatin1String("detail")].toString(
+                QStringLiteral("Failed to unlock user")));
+        }
+    });
 }
 
 void BackendClient::adminRecovery(const QString &recoveryKey, const QString &newPassword)
 {
-    // TODO: POST /api/v1/auth/admin-recovery with { recovery_key, new_password }
-    //       On success, emit adminRecoveryResult(true, "").
-    //       On failure, emit adminRecoveryResult(false, errorMessage).
-    Q_UNUSED(recoveryKey)
-    Q_UNUSED(newPassword)
+    QJsonObject body;
+    body[QLatin1String("recovery_key")] = recoveryKey;
+    body[QLatin1String("new_password")] = newPassword;
+
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/auth/admin-recovery"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        auto json = parseJsonReply(reply);
+        if (reply->error() == QNetworkReply::NoError) {
+            emit adminRecoveryResult(true, QString());
+        } else {
+            emit adminRecoveryResult(false, json[QLatin1String("detail")].toString(
+                QStringLiteral("Recovery failed")));
+        }
+    });
 }
 
 void BackendClient::complianceReset(const QString &confirmation, const QString &password)
 {
-    // TODO: POST /api/v1/compliance/reset with { confirmation, password }
-    //       On success, emit complianceResetComplete().
-    Q_UNUSED(confirmation)
-    Q_UNUSED(password)
+    QJsonObject body;
+    body[QLatin1String("confirmation")] = confirmation;
+    body[QLatin1String("password")] = password;
+
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/compliance/reset"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        reply->deleteLater();
+        if (reply->error() == QNetworkReply::NoError) {
+            m_authToken.clear();
+            emit complianceResetComplete();
+        }
+    });
 }
+
+// --- WebSocket ---
 
 void BackendClient::setupWebSocket()
 {
@@ -198,6 +670,23 @@ void BackendClient::setupWebSocket()
             this, &BackendClient::onWebSocketDisconnected);
     connect(&m_webSocket, &QWebSocket::textMessageReceived,
             this, &BackendClient::onWebSocketTextMessage);
+#endif
+}
+
+void BackendClient::openWebSocket()
+{
+#ifdef IAPETUS_HAS_WEBSOCKETS
+    QUrl wsUrl;
+    wsUrl.setScheme(QStringLiteral("ws"));
+    wsUrl.setHost(m_config.backendHost());
+    wsUrl.setPort(m_config.backendPort());
+    wsUrl.setPath(QStringLiteral("/api/v1/ws"));
+    if (!m_authToken.isEmpty()) {
+        QUrlQuery query;
+        query.addQueryItem(QStringLiteral("token"), m_authToken);
+        wsUrl.setQuery(query);
+    }
+    m_webSocket.open(wsUrl);
 #endif
 }
 
@@ -219,38 +708,98 @@ void BackendClient::onWebSocketDisconnected()
 
 void BackendClient::onWebSocketTextMessage(const QString &message)
 {
-    // Parse WebSocket JSON message and dispatch to appropriate handler
     QJsonDocument doc = QJsonDocument::fromJson(message.toUtf8());
     if (!doc.isObject()) {
         return;
     }
 
     QJsonObject obj = doc.object();
-    QString eventType = obj.value("event").toString();
-    QJsonObject data = obj.value("data").toObject();
+    QString eventType = obj.value(QLatin1String("event")).toString();
+    QJsonObject data = obj.value(QLatin1String("data")).toObject();
 
     handleWebSocketEvent(eventType, data);
 }
 
 void BackendClient::onReconnectTimer()
 {
-    // Attempt to reconnect to the backend
     connectToBackend();
 }
 
 void BackendClient::handleWebSocketEvent(const QString &eventType, const QJsonObject &data)
 {
-    // TODO: Deserialize data into appropriate model types and emit signals.
-    //       Event types: state_changed, connection_changed, measurement_progress,
-    //       measurement_complete, fault, log, session_expired.
-    Q_UNUSED(eventType)
-    Q_UNUSED(data)
+    if (eventType == QLatin1String("state_changed")) {
+        m_lastStatus.state = data[QLatin1String("state")].toString();
+        emit statusUpdated(m_lastStatus);
+    }
+    else if (eventType == QLatin1String("measurement_progress")) {
+        Progress progress;
+        progress.elapsedS = data[QLatin1String("elapsed_s")].toInt();
+        progress.totalS = data[QLatin1String("total_s")].toInt();
+        progress.method = data[QLatin1String("method")].toString();
+        progress.subMeasurement = data[QLatin1String("sub_measurement")].toInt();
+        progress.totalSub = data[QLatin1String("total_sub")].toInt();
+        emit measurementProgress(progress);
+    }
+    else if (eventType == QLatin1String("measurement_complete")) {
+        MeasurementResult result = parseMeasurementResult(data);
+        emit measurementComplete(result);
+    }
+    else if (eventType == QLatin1String("connection_changed")) {
+        m_lastStatus.xmetConnected = data[QLatin1String("xmet_connected")].toBool();
+        m_lastStatus.plcConnected = data[QLatin1String("plc_connected")].toBool();
+        emit statusUpdated(m_lastStatus);
+    }
+    else if (eventType == QLatin1String("fault")) {
+        Fault fault;
+        fault.faultCode = data[QLatin1String("fault_code")].toInt();
+        fault.message = data[QLatin1String("message")].toString();
+        m_lastStatus.faultCode = fault.faultCode;
+        m_lastStatus.faultMessage = fault.message;
+        emit faultOccurred(fault);
+    }
+    else if (eventType == QLatin1String("log")) {
+        LogEntry entry;
+        entry.level = data[QLatin1String("level")].toString();
+        entry.message = data[QLatin1String("message")].toString();
+        entry.timestamp = data[QLatin1String("timestamp")].toString();
+        emit logReceived(entry);
+    }
+    else if (eventType == QLatin1String("session_expired")) {
+        m_authToken.clear();
+        emit sessionExpired();
+    }
+    else if (eventType == QLatin1String("disk_warning")) {
+        emit diskWarning(data[QLatin1String("usage_percent")].toInt(),
+                         data[QLatin1String("total_gb")].toDouble(),
+                         data[QLatin1String("used_gb")].toDouble());
+    }
+    else if (eventType == QLatin1String("abort_complete")) {
+        emit abortComplete(data[QLatin1String("mode")].toString());
+    }
+    else if (eventType == QLatin1String("proximity_changed")) {
+        m_lastStatus.proximityOk = data[QLatin1String("sample_detected")].toBool();
+        emit proximityChanged(data[QLatin1String("sample_detected")].toBool());
+        emit statusUpdated(m_lastStatus);
+    }
+    else if (eventType == QLatin1String("camera_captured")) {
+        emit cameraCaptured(data[QLatin1String("image_path")].toString(),
+                            data[QLatin1String("camera_id")].toString(),
+                            data[QLatin1String("measurement_id")].toInt());
+    }
+    else if (eventType == QLatin1String("scanner_data")) {
+        QVariantMap fields;
+        QJsonObject fieldsObj = data[QLatin1String("fields")].toObject();
+        for (auto it = fieldsObj.begin(); it != fieldsObj.end(); ++it) {
+            fields[it.key()] = it.value().toVariant();
+        }
+        emit scannerDataReceived(fields);
+    }
 }
 
 QUrl BackendClient::buildUrl(const QString &path) const
 {
     QUrl url;
-    url.setScheme("http");
+    url.setScheme(QStringLiteral("http"));
     url.setHost(m_config.backendHost());
     url.setPort(m_config.backendPort());
     url.setPath(path);

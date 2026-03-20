@@ -3,7 +3,7 @@
 ; No VC redistributable required -- built with MinGW, runtime bundled by windeployqt.
 
 #define MyAppName "iapetus"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Bruker"
 #define MyAppURL "https://www.bruker.com"
 #define MyAppExeName "iapetus.exe"

@@ -36,7 +36,8 @@ public:
     // REST API methods (called from QML)
     Q_INVOKABLE void connectToBackend();
     Q_INVOKABLE void reconnect();
-    Q_INVOKABLE void triggerMeasurement(int methodId, int duration);
+    Q_INVOKABLE void triggerMeasurement(int methodId, int duration,
+                                         const QVariantMap &metadata = QVariantMap());
     Q_INVOKABLE void resetFault();
     Q_INVOKABLE void fetchHistory(const QVariantMap &params);
     Q_INVOKABLE void fetchMeasurement(int id);
@@ -72,6 +73,13 @@ signals:
     void trendsReady(const QVariantList &points);
     void statisticsReady(const Statistics &stats);
 
+    // WebSocket push signals
+    void diskWarning(int usagePercent, double totalGb, double usedGb);
+    void abortComplete(const QString &mode);
+    void proximityChanged(bool sampleDetected);
+    void cameraCaptured(const QString &imagePath, const QString &cameraId, int measurementId);
+    void scannerDataReceived(const QVariantMap &fields);
+
     // Authentication signals
     void loginResult(bool success, const QString &error,
                      const QString &username, const QString &role,
@@ -99,8 +107,14 @@ public:
 
 private:
     void setupWebSocket();
+    void openWebSocket();
     void handleWebSocketEvent(const QString &eventType, const QJsonObject &data);
     QUrl buildUrl(const QString &path) const;
+    QNetworkReply *makeRequest(const QString &method, const QString &path,
+                               const QByteArray &body = QByteArray());
+    QJsonObject parseJsonReply(QNetworkReply *reply);
+    MeasurementResult parseMeasurementResult(const QJsonObject &json);
+    QUrlQuery buildQuery(const QVariantMap &params) const;
 
     Config &m_config;
     QNetworkAccessManager m_networkManager;
@@ -110,6 +124,7 @@ private:
     QTimer m_reconnectTimer;
     bool m_connected = false;
     QString m_authToken; // JWT for compliance mode (in-memory only)
+    Status m_lastStatus;
     MethodListModel m_methodsModel;
     HistoryListModel m_historyModel;
 };

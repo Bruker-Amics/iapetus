@@ -121,3 +121,70 @@ void HistoryListModel::appendSummaries(const QVector<MeasurementSummary> &summar
     m_summaries.append(summaries);
     endInsertRows();
 }
+
+// --- AuditListModel ---
+
+AuditListModel::AuditListModel(QObject *parent)
+    : QAbstractListModel(parent)
+{
+}
+
+int AuditListModel::rowCount(const QModelIndex &parent) const
+{
+    if (parent.isValid()) {
+        return 0;
+    }
+    return static_cast<int>(m_entries.size());
+}
+
+QVariant AuditListModel::data(const QModelIndex &index, int role) const
+{
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_entries.size()) {
+        return {};
+    }
+
+    const AuditEntry &entry = m_entries.at(index.row());
+    switch (role) {
+    case SequenceRole:
+        return static_cast<qulonglong>(entry.sequence);
+    case TimestampRole:
+        return entry.timestamp;
+    case CategoryRole:
+        return entry.category;
+    case EventTypeRole:
+        return entry.eventType;
+    case UsernameRole:
+        return entry.username;
+    default:
+        return {};
+    }
+}
+
+QHash<int, QByteArray> AuditListModel::roleNames() const
+{
+    return {
+        { SequenceRole, "sequence" },
+        { TimestampRole, "timestamp" },
+        { CategoryRole, "category" },
+        { EventTypeRole, "eventType" },
+        { UsernameRole, "username" }
+    };
+}
+
+void AuditListModel::setEntries(const QVector<AuditEntry> &entries)
+{
+    beginResetModel();
+    m_entries = entries;
+    endResetModel();
+}
+
+void AuditListModel::appendEntries(const QVector<AuditEntry> &entries)
+{
+    if (entries.isEmpty()) {
+        return;
+    }
+    beginInsertRows(QModelIndex(), m_entries.size(),
+                    m_entries.size() + entries.size() - 1);
+    m_entries.append(entries);
+    endInsertRows();
+}

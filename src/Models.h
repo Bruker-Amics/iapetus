@@ -5,10 +5,14 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
 #include <QAbstractListModel>
+
+#include <cmath>
+#include <limits>
 
 // --- Q_GADGET value types ---
 
@@ -26,6 +30,7 @@ struct Status
     Q_PROPERTY(QString xmetModel MEMBER xmetModel)
     Q_PROPERTY(QString xmetFirmware MEMBER xmetFirmware)
     Q_PROPERTY(double uptimeS MEMBER uptimeS)
+    Q_PROPERTY(bool complianceMode MEMBER complianceMode)
 
 public:
     QString state;
@@ -38,6 +43,7 @@ public:
     QString xmetModel;
     QString xmetFirmware;
     double uptimeS = 0.0;
+    bool complianceMode = false;
 };
 
 struct Method
@@ -103,6 +109,14 @@ struct MeasurementResult
     Q_PROPERTY(QString triggerSource MEMBER triggerSource)
     Q_PROPERTY(QVariantList elements MEMBER elements)
     Q_PROPERTY(QVariantList spectra MEMBER spectra)
+    Q_PROPERTY(QString resultType MEMBER resultType)
+    Q_PROPERTY(bool isAveraged MEMBER isAveraged)
+    Q_PROPERTY(int averageCount MEMBER averageCount)
+    Q_PROPERTY(QVariantMap metadata MEMBER metadata)
+    Q_PROPERTY(QStringList capturedImages MEMBER capturedImages)
+    Q_PROPERTY(double gpsLatitude MEMBER gpsLatitude)
+    Q_PROPERTY(double gpsLongitude MEMBER gpsLongitude)
+    Q_PROPERTY(QVariantMap xmetAdditionalInfo MEMBER xmetAdditionalInfo)
 
 public:
     int measurementId = 0;
@@ -115,6 +129,14 @@ public:
     QString triggerSource;
     QVariantList elements;
     QVariantList spectra;
+    QString resultType = QStringLiteral("concentration");
+    bool isAveraged = false;
+    int averageCount = 1;
+    QVariantMap metadata;
+    QStringList capturedImages;
+    double gpsLatitude = std::numeric_limits<double>::quiet_NaN();
+    double gpsLongitude = std::numeric_limits<double>::quiet_NaN();
+    QVariantMap xmetAdditionalInfo;
 };
 
 struct MeasurementSummary
@@ -128,6 +150,7 @@ struct MeasurementSummary
     Q_PROPERTY(double gradeMatch MEMBER gradeMatch)
     Q_PROPERTY(bool passFail MEMBER passFail)
     Q_PROPERTY(QString triggerSource MEMBER triggerSource)
+    Q_PROPERTY(QVariantMap metadata MEMBER metadata)
 
 public:
     int measurementId = 0;
@@ -137,6 +160,7 @@ public:
     double gradeMatch = 0.0;
     bool passFail = false;
     QString triggerSource;
+    QVariantMap metadata;
 };
 
 struct ElementTrendPoint
@@ -235,6 +259,30 @@ public:
     int failedAttempts = 0;
 };
 
+struct AuditEntry
+{
+    Q_GADGET
+
+    Q_PROPERTY(quint64 sequence MEMBER sequence)
+    Q_PROPERTY(QString timestamp MEMBER timestamp)
+    Q_PROPERTY(QString category MEMBER category)
+    Q_PROPERTY(QString eventType MEMBER eventType)
+    Q_PROPERTY(QString username MEMBER username)
+    Q_PROPERTY(QString entityType MEMBER entityType)
+    Q_PROPERTY(QString entityId MEMBER entityId)
+    Q_PROPERTY(QVariantMap detail MEMBER detail)
+
+public:
+    quint64 sequence = 0;
+    QString timestamp;
+    QString category;
+    QString eventType;
+    QString username;
+    QString entityType;
+    QString entityId;
+    QVariantMap detail;
+};
+
 // Register metatypes so Q_GADGET types can be used in signals/slots
 Q_DECLARE_METATYPE(Status)
 Q_DECLARE_METATYPE(Method)
@@ -248,6 +296,7 @@ Q_DECLARE_METATYPE(Progress)
 Q_DECLARE_METATYPE(Fault)
 Q_DECLARE_METATYPE(LogEntry)
 Q_DECLARE_METATYPE(UserInfo)
+Q_DECLARE_METATYPE(AuditEntry)
 
 // --- QAbstractListModel subclasses ---
 
@@ -299,4 +348,30 @@ public:
 
 private:
     QVector<MeasurementSummary> m_summaries;
+};
+
+class AuditListModel : public QAbstractListModel
+{
+    Q_OBJECT
+
+public:
+    enum Roles {
+        SequenceRole = Qt::UserRole + 1,
+        TimestampRole,
+        CategoryRole,
+        EventTypeRole,
+        UsernameRole
+    };
+
+    explicit AuditListModel(QObject *parent = nullptr);
+
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    void setEntries(const QVector<AuditEntry> &entries);
+    void appendEntries(const QVector<AuditEntry> &entries);
+
+private:
+    QVector<AuditEntry> m_entries;
 };

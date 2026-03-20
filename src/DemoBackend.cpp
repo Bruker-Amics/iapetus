@@ -63,6 +63,7 @@ DemoBackend::DemoBackend(QObject *parent)
         status.xmetModel = QStringLiteral("X-MET8000 (Demo)");
         status.xmetFirmware = QStringLiteral("2.1.0-demo");
         status.uptimeS = 0.0;
+        status.complianceMode = false;
         emit statusUpdated(status);
 
         // State cycle timer disabled: user controls measurements via UI buttons
@@ -83,9 +84,10 @@ void DemoBackend::connectToBackend()
     emit backendConnected(true);
 }
 
-void DemoBackend::triggerMeasurement(int methodId, int duration)
+void DemoBackend::triggerMeasurement(int methodId, int duration, const QVariantMap &metadata)
 {
     Q_UNUSED(methodId)
+    m_lastMetadata = metadata;
     // Emit MEASURING state
     Status status;
     status.state = QStringLiteral("MEASURING");
@@ -389,6 +391,11 @@ MeasurementResult DemoBackend::generateMockResult()
     result.gradeMatch = m_nextPassFail ? (95.0 + rng->bounded(5.0)) : (60.0 + rng->bounded(20.0));
     result.passFail = m_nextPassFail;
     result.triggerSource = QStringLiteral("MANUAL");
+    result.resultType = QStringLiteral("concentration");
+    result.isAveraged = false;
+    result.averageCount = 1;
+    result.metadata = m_lastMetadata;
+    result.capturedImages = {};
     m_nextPassFail = !m_nextPassFail; // Alternate for next measurement
 
     // Elements for SS316 stainless steel with specification limits
@@ -481,6 +488,9 @@ QVariantList DemoBackend::generateMockHistory() const
         entry[QStringLiteral("gradeMatch")] = match;
         entry[QStringLiteral("passFail")] = (match > 85.0);
         entry[QStringLiteral("triggerSource")] = triggers.at(i % triggers.size());
+        QVariantMap meta;
+        meta[QStringLiteral("Sample Name")] = QStringLiteral("Sample-%1").arg(i + 1);
+        entry[QStringLiteral("metadata")] = meta;
         history.append(entry);
     }
     return history;

@@ -488,7 +488,7 @@ Rectangle {
                             enabled: root.systemState === "armed" && lastResult !== null
                             onClicked: {
                                 if (typeof backend !== "undefined" && lastResult)
-                                    backend.triggerMeasurement(methodSelector.selectedMethodId, durationSpinner.value)
+                                    backend.triggerMeasurement(methodSelector.selectedMethodId, durationSpinner.value, root.metadataValues || {})
                             }
                         }
                     }
@@ -634,7 +634,7 @@ Rectangle {
                         onClicked: {
                             if (typeof backend === "undefined") return
                             if (root.measuring) backend.resetFault()
-                            else backend.triggerMeasurement(methodSelector.selectedMethodId, durationSpinner.value)
+                            else backend.triggerMeasurement(methodSelector.selectedMethodId, durationSpinner.value, root.metadataValues || {})
                         }
                     }
                 }

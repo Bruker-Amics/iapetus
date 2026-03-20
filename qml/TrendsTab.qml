@@ -182,7 +182,65 @@ Rectangle {
 
     onSelectedElementsChanged: {
         if (root.demoMode && selectedElements.length > 0) generateDemoTrends()
+        else if (!root.demoMode && selectedElements.length > 0) fetchTrendsFromBackend()
         else { trendData = {}; passFailData = []; trendChart.requestPaint() }
+    }
+
+    Connections {
+        target: typeof backend !== "undefined" ? backend : null
+        function onTrendsReady(points) {
+            // Store trend points for the currently fetching element
+            if (trendsTab._fetchingElement !== "") {
+                var newData = Object.assign({}, trendsTab.trendData)
+                var pts = []
+                for (var i = 0; i < points.length; i++) {
+                    pts.push({
+                        x: i,
+                        y: points[i].concentration,
+                        sd: points[i].stdDev || 0,
+                        passFail: true,
+                        measurementId: i,
+                        methodName: "",
+                        gradeName: "",
+                        gradeMatch: 0,
+                        tsLabel: points[i].timestamp || ""
+                    })
+                }
+                newData[trendsTab._fetchingElement] = pts
+                trendsTab.trendData = newData
+                trendsTab.pointCount = pts.length
+                trendChart.requestPaint()
+
+                // Fetch next element if queued
+                trendsTab._fetchNextElement()
+            }
+        }
+        function onStatisticsReady(stats) {
+            trendsTab.demoTotal = stats.totalMeasurements
+            trendsTab.demoPass = stats.passCount
+            trendsTab.demoFail = stats.failCount
+        }
+    }
+
+    property string _fetchingElement: ""
+    property var _elementQueue: []
+
+    function fetchTrendsFromBackend() {
+        if (typeof backend === "undefined" || selectedElements.length === 0) return
+        trendData = {}
+        _elementQueue = selectedElements.slice()
+        _fetchNextElement()
+        // Also fetch statistics
+        backend.fetchStatistics({})
+    }
+
+    function _fetchNextElement() {
+        if (_elementQueue.length === 0) {
+            _fetchingElement = ""
+            return
+        }
+        _fetchingElement = _elementQueue.shift()
+        backend.fetchElementTrends(_fetchingElement, {})
     }
 
     // Auto-populate demo data on load
@@ -289,6 +347,8 @@ Rectangle {
                 onActivated: {
                     if (root.demoMode && trendsTab.selectedElements.length > 0)
                         trendsTab.generateDemoTrends()
+                    else if (!root.demoMode && trendsTab.selectedElements.length > 0)
+                        trendsTab.fetchTrendsFromBackend()
                 }
             }
         }

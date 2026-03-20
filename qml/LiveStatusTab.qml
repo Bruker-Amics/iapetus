@@ -232,7 +232,7 @@ Rectangle {
                         onClicked: {
                             if (typeof backend === "undefined") return
                             if (root.measuring) backend.resetFault()
-                            else backend.triggerMeasurement(1, root.measurementDuration)
+                            else backend.triggerMeasurement(root.selectedMethodId || 1, root.measurementDuration, root.metadataValues || {})
                         }
                     }
                 }
@@ -263,7 +263,7 @@ Rectangle {
                         enabled: root.systemState === "armed" && hasPreviousResult
                         onClicked: {
                             if (typeof backend !== "undefined")
-                                backend.triggerMeasurement(1, root.measurementDuration)
+                                backend.triggerMeasurement(root.selectedMethodId || 1, root.measurementDuration, root.metadataValues || {})
                         }
                     }
                 }

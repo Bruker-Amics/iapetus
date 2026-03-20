@@ -25,7 +25,7 @@ int main(int argc, char *argv[])
 
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName("iapetus");
-    QGuiApplication::setApplicationVersion("1.0.0");
+    QGuiApplication::setApplicationVersion("1.1.0");
     QGuiApplication::setOrganizationName("Bruker-Amics");
     app.setWindowIcon(QIcon(QStringLiteral(":/qt/qml/Iapetus/resources/icons/hitachi-symbol.svg")));
 
@@ -78,6 +78,7 @@ int main(int argc, char *argv[])
     qRegisterMetaType<Fault>("Fault");
     qRegisterMetaType<LogEntry>("LogEntry");
     qRegisterMetaType<UserInfo>("UserInfo");
+    qRegisterMetaType<AuditEntry>("AuditEntry");
 
     // Instantiate backend: real (BackendClient) or mock (DemoBackend)
     // Default to demo mode unless --backend is explicitly provided.

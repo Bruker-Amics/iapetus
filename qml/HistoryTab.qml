@@ -104,14 +104,32 @@ Rectangle {
 
     Component.onCompleted: {
         if (root.demoMode) generateDemoHistory()
+        else refreshFromBackend()
     }
 
     Connections {
         target: root
         function onDemoModeChanged() {
             if (root.demoMode) generateDemoHistory()
-            else { historyData = []; filteredData = [] }
+            else refreshFromBackend()
         }
+    }
+
+    Connections {
+        target: typeof backend !== "undefined" ? backend : null
+        function onHistoryReady(results) {
+            historyTab.historyData = results
+            historyTab.applyFilters()
+        }
+    }
+
+    function refreshFromBackend() {
+        if (typeof backend === "undefined") return
+        var params = {}
+        if (filterDialog.dateFrom.length > 0) params["since"] = filterDialog.dateFrom
+        if (filterDialog.dateTo.length > 0) params["until"] = filterDialog.dateTo
+        if (filterDialog.methodFilter !== "All Methods") params["method"] = filterDialog.methodFilter
+        backend.fetchHistory(params)
     }
 
     function generateDemoHistory() {
@@ -395,7 +413,10 @@ Rectangle {
                 text: "Refresh"
                 implicitHeight: 44
                 flat: true
-                onClicked: { if (root.demoMode) generateDemoHistory() }
+                onClicked: {
+                    if (root.demoMode) generateDemoHistory()
+                    else refreshFromBackend()
+                }
             }
         }
 

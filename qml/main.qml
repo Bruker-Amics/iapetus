@@ -49,6 +49,7 @@ ApplicationWindow {
     property bool systemArmed: false
     property bool userFeedbackButtons: true  // Config toggle: when false, PLC has full control
     property int measurementDuration: 10     // Shared duration (seconds), set by Collect tab
+    property int selectedMethodId: 1          // Shared method ID, set by Collect tab's MethodSelector
     readonly property bool measuring: currentStatus !== null && currentStatus.state === "MEASURING"
     readonly property bool systemConnected: (typeof backend !== "undefined" && backend && backend.connected)
                                             && currentStatus !== null
