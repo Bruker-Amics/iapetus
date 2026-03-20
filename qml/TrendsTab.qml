@@ -190,7 +190,9 @@ Rectangle {
         target: typeof backend !== "undefined" ? backend : null
         function onTrendsReady(points) {
             // Store trend points for the currently fetching element
-            if (trendsTab._fetchingElement !== "") {
+            // Guard: discard stale responses if element is no longer selected
+            var elem = trendsTab._fetchingElement
+            if (elem !== "" && trendsTab.selectedElements.indexOf(elem) >= 0) {
                 var newData = Object.assign({}, trendsTab.trendData)
                 var pts = []
                 for (var i = 0; i < points.length; i++) {

@@ -112,6 +112,9 @@ private:
     QUrl buildUrl(const QString &path) const;
     QNetworkReply *makeRequest(const QString &method, const QString &path,
                                const QByteArray &body = QByteArray());
+    QNetworkReply *makeRequest(const QString &method, const QString &path,
+                               const QByteArray &body,
+                               const QVariantMap &queryParams);
     QJsonObject parseJsonReply(QNetworkReply *reply);
     MeasurementResult parseMeasurementResult(const QJsonObject &json);
     QUrlQuery buildQuery(const QVariantMap &params) const;
