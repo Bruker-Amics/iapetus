@@ -930,6 +930,132 @@ void BackendClient::complianceReset(const QString &confirmation, const QString &
     });
 }
 
+// --- Audit Trail (Phase 4) ---
+
+void BackendClient::fetchAuditEntries(const QVariantMap &params)
+{
+    auto *reply = makeRequest(QStringLiteral("GET"),
+                              QStringLiteral("/api/v1/audit"),
+                              QByteArray(), params);
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) {
+            reply->deleteLater();
+            return;
+        }
+        auto json = parseJsonReply(reply);
+        QJsonArray entriesArr = json[QLatin1String("entries")].toArray();
+        int total = json[QLatin1String("total")].toInt();
+        QVariantList entries;
+        for (const auto &e : entriesArr) {
+            QJsonObject eObj = e.toObject();
+            QVariantMap entryMap;
+            entryMap[QStringLiteral("timestamp")] = eObj[QLatin1String("timestamp")].toString();
+            entryMap[QStringLiteral("sequence")] = eObj[QLatin1String("sequence")].toInt();
+            entryMap[QStringLiteral("category")] = eObj[QLatin1String("category")].toString();
+            entryMap[QStringLiteral("event")] = eObj[QLatin1String("event_type")].toString();
+            entryMap[QStringLiteral("username")] = eObj[QLatin1String("username")].toString();
+            entryMap[QStringLiteral("entityType")] = eObj[QLatin1String("entity_type")].toString();
+            entryMap[QStringLiteral("entityId")] = eObj[QLatin1String("entity_id")].toString();
+            entryMap[QStringLiteral("detail")] = QJsonDocument(
+                eObj[QLatin1String("detail")].toObject()).toJson(QJsonDocument::Compact);
+            entries.append(entryMap);
+        }
+        emit auditEntriesReady(entries, total);
+    });
+}
+
+void BackendClient::validateAuditChain(const QVariantMap &params)
+{
+    QJsonObject body;
+    if (params.contains(QStringLiteral("from"))) {
+        body[QLatin1String("from_month")] = params[QStringLiteral("from")].toString();
+    }
+    if (params.contains(QStringLiteral("to"))) {
+        body[QLatin1String("to_month")] = params[QStringLiteral("to")].toString();
+    }
+
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/audit/validate"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        auto json = parseJsonReply(reply);
+        emit auditValidationResult(json.toVariantMap());
+    });
+}
+
+void BackendClient::exportAuditLog(const QVariantMap &params, const QString &savePath)
+{
+    QVariantMap queryParams = params;
+
+    auto *reply = makeRequest(QStringLiteral("GET"),
+                              QStringLiteral("/api/v1/audit/export"),
+                              QByteArray(), queryParams);
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [reply, savePath]() {
+        if (reply->error() != QNetworkReply::NoError) {
+            reply->deleteLater();
+            return;
+        }
+        QByteArray data = reply->readAll();
+        reply->deleteLater();
+
+        if (!savePath.isEmpty()) {
+            QFile file(savePath);
+            if (file.open(QIODevice::WriteOnly)) {
+                file.write(data);
+                file.close();
+            }
+        }
+    });
+}
+
+void BackendClient::fetchCurrentUser()
+{
+    auto *reply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/auth/me"));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) {
+            reply->deleteLater();
+            return;
+        }
+        auto json = parseJsonReply(reply);
+        QString username = json[QLatin1String("username")].toString();
+        QString role = json[QLatin1String("role")].toString();
+        QString displayName = json[QLatin1String("display_name")].toString();
+        emit currentUserReady(username, role, displayName);
+    });
+}
+
+void BackendClient::activateCompliance(const QString &adminUser, const QString &adminPass,
+                                         const QString &displayName)
+{
+    QJsonObject body;
+    body[QLatin1String("admin_user")] = adminUser;
+    body[QLatin1String("admin_pass")] = adminPass;
+    body[QLatin1String("display_name")] = displayName;
+
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/compliance/activate"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        bool success = (reply->error() == QNetworkReply::NoError);
+        auto json = parseJsonReply(reply);
+        if (success) {
+            QString recoveryKey = json[QLatin1String("recovery_key")].toString();
+            emit complianceActivated(true, recoveryKey, QString());
+        } else {
+            emit complianceActivated(false, QString(),
+                json[QLatin1String("detail")].toString(QStringLiteral("Activation failed")));
+        }
+    });
+}
+
 // --- WebSocket ---
 
 void BackendClient::setupWebSocket()

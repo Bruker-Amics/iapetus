@@ -20,28 +20,37 @@ Rectangle {
     }
 
     property var auditData: []
+    property int totalResults: 0
+    property int currentPage: 0
+    property bool chainValid: true
+    property string validationResultText: ""
 
-    Component.onCompleted: {
-        if (root.demoMode) generateDemoAudit()
+    // --- Backend signal handlers ---
+    Connections {
+        target: backend
+        function onAuditEntriesReady(entries, total) {
+            auditTab.auditData = []  // Force binding update
+            auditTab.auditData = entries
+            auditTab.totalResults = total
+        }
+        function onAuditValidationResult(result) {
+            chainValid = result.chain_intact && result.all_hmacs_valid
+            if (result.chain_intact) {
+                validationResultText = "Chain valid: " + result.entries_checked + " entries verified"
+            } else {
+                validationResultText = "CHAIN BROKEN at entry " + (result.first_tampered_entry || "unknown")
+            }
+            validationPopup.open()
+        }
     }
 
-    function generateDemoAudit() {
-        var categories = ["AUTH", "MEASURE", "CONFIG", "SYSTEM", "EXPORT"]
-        var events = ["Login", "Measurement triggered", "Method changed", "Service started", "CSV exported",
-                      "Logout", "Measurement complete", "Spec limits updated", "Fault cleared", "Report generated"]
-        var users = ["operator", "admin", "analyst", "system"]
-        var data = []
-        var now = Date.now()
-        for (var i = 0; i < 50; i++) {
-            data.push({
-                timestamp: new Date(now - i * 3600000).toISOString().substring(0, 19).replace("T", " "),
-                category: categories[i % 5],
-                event: events[i % 10],
-                username: users[i % 4],
-                detail: "Audit entry #" + (50 - i)
-            })
+    Component.onCompleted: {
+        if (root.demoMode) {
+            // In demo mode, fetch from DemoBackend
+            backend.fetchAuditEntries({})
+        } else {
+            backend.fetchAuditEntries({})
         }
-        auditData = data
     }
 
     ColumnLayout {
@@ -55,28 +64,55 @@ Rectangle {
             spacing: 8
 
             Label { text: "From:" }
-            TextField { placeholderText: "YYYY-MM-DD"; Layout.preferredWidth: 120; implicitHeight: 40 }
+            TextField {
+                id: dateFromField
+                placeholderText: "YYYY-MM-DD"
+                Layout.preferredWidth: 120
+                implicitHeight: 40
+            }
             Label { text: "To:" }
-            TextField { placeholderText: "YYYY-MM-DD"; Layout.preferredWidth: 120; implicitHeight: 40 }
+            TextField {
+                id: dateToField
+                placeholderText: "YYYY-MM-DD"
+                Layout.preferredWidth: 120
+                implicitHeight: 40
+            }
 
             ComboBox {
+                id: categoryFilter
                 model: ["All Categories", "AUTH", "MEASURE", "CONFIG", "SYSTEM", "EXPORT"]
                 Layout.preferredWidth: 160; implicitHeight: 40
             }
 
-            TextField { placeholderText: "Username..."; Layout.preferredWidth: 140; implicitHeight: 40 }
+            TextField {
+                id: usernameFilter
+                placeholderText: "Username..."
+                Layout.preferredWidth: 140
+                implicitHeight: 40
+            }
 
             Button {
                 text: "Search"
                 implicitHeight: 40
                 Material.background: "#1976D2"
                 Material.foreground: "#ffffff"
+                onClicked: {
+                    currentPage = 0
+                    backend.fetchAuditEntries({
+                        from_ts: dateFromField.text,
+                        to_ts: dateToField.text,
+                        category: categoryFilter.currentIndex > 0 ? categoryFilter.currentText : "",
+                        username: usernameFilter.text,
+                        limit: 50,
+                        offset: 0
+                    })
+                }
             }
 
             Item { Layout.fillWidth: true }
 
             Label {
-                text: auditTab.auditData.length + " entries"
+                text: auditTab.totalResults + " entries"
                 font.pixelSize: 12
                 opacity: 0.5
             }
@@ -87,35 +123,23 @@ Rectangle {
                 Material.background: "#4CAF50"
                 Material.foreground: "#ffffff"
                 onClicked: {
-                    // Build CSV content from audit data
-                    var csv = "Timestamp,Category,Event,User,Detail\n"
-                    for (var i = 0; i < auditTab.auditData.length; i++) {
-                        var row = auditTab.auditData[i]
-                        csv += "\"" + row.timestamp + "\","
-                        csv += "\"" + row.category + "\","
-                        csv += "\"" + row.event + "\","
-                        csv += "\"" + row.username + "\","
-                        csv += "\"" + row.detail + "\"\n"
-                    }
-                    // In production, backend would handle file save
-                    // For now, log that export was triggered
-                    console.log("Audit export: " + auditTab.auditData.length + " entries")
-                    if (typeof backend !== "undefined")
-                        backend.exportCsv({ "type": "audit" }, "")
-                }
-            }
-
-            Button {
-                text: "Export PDF"
-                implicitHeight: 40
-                onClicked: {
-                    console.log("Audit PDF export: " + auditTab.auditData.length + " entries")
+                    backend.exportAuditLog({
+                        from_ts: dateFromField.text,
+                        to_ts: dateToField.text,
+                        format: "csv"
+                    }, "")
                 }
             }
 
             Button {
                 text: "Validate Chain"
                 implicitHeight: 40
+                onClicked: {
+                    backend.validateAuditChain({
+                        from: dateFromField.text,
+                        to: dateToField.text
+                    })
+                }
             }
         }
 
@@ -155,7 +179,11 @@ Rectangle {
 
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 4; spacing: 0
-                    Label { text: modelData.timestamp; font.pixelSize: 12; Layout.preferredWidth: 160 }
+                    Label {
+                        text: modelData.timestamp || ""
+                        font.pixelSize: 12
+                        Layout.preferredWidth: 160
+                    }
                     Rectangle {
                         Layout.preferredWidth: 80; Layout.preferredHeight: 22; radius: 3
                         color: {
@@ -167,17 +195,108 @@ Rectangle {
                             default: return "#455A64"
                             }
                         }
-                        Label { anchors.centerIn: parent; text: modelData.category; font.pixelSize: 10; font.bold: true; color: "#ffffff" }
+                        Label { anchors.centerIn: parent; text: modelData.category || ""; font.pixelSize: 10; font.bold: true; color: "#ffffff" }
                     }
                     Item { Layout.preferredWidth: 10 }
-                    Label { text: modelData.event; font.pixelSize: 12; Layout.fillWidth: true }
-                    Label { text: modelData.username; font.pixelSize: 12; Layout.preferredWidth: 90; opacity: 0.7 }
-                    Label { text: modelData.detail; font.pixelSize: 12; Layout.preferredWidth: 150; opacity: 0.5 }
+                    Label { text: modelData.event || ""; font.pixelSize: 12; Layout.fillWidth: true }
+                    Label { text: modelData.username || ""; font.pixelSize: 12; Layout.preferredWidth: 90; opacity: 0.7 }
+                    Label { text: modelData.detail || ""; font.pixelSize: 12; Layout.preferredWidth: 150; opacity: 0.5 }
                 }
             }
 
             Label {
                 anchors.centerIn: parent; text: "No audit entries"; visible: auditList.count === 0; opacity: 0.5
+            }
+        }
+
+        // Pagination bar
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            visible: totalResults > 50
+
+            Item { Layout.fillWidth: true }
+
+            Button {
+                text: "Previous"
+                enabled: currentPage > 0
+                onClicked: {
+                    currentPage--
+                    backend.fetchAuditEntries({
+                        from_ts: dateFromField.text,
+                        to_ts: dateToField.text,
+                        category: categoryFilter.currentIndex > 0 ? categoryFilter.currentText : "",
+                        username: usernameFilter.text,
+                        limit: 50,
+                        offset: currentPage * 50
+                    })
+                }
+            }
+
+            Label {
+                text: "Page " + (currentPage + 1) + " of " + Math.ceil(totalResults / 50)
+                font.pixelSize: 14
+            }
+
+            Button {
+                text: "Next"
+                enabled: (currentPage + 1) * 50 < totalResults
+                onClicked: {
+                    currentPage++
+                    backend.fetchAuditEntries({
+                        from_ts: dateFromField.text,
+                        to_ts: dateToField.text,
+                        category: categoryFilter.currentIndex > 0 ? categoryFilter.currentText : "",
+                        username: usernameFilter.text,
+                        limit: 50,
+                        offset: currentPage * 50
+                    })
+                }
+            }
+
+            Item { Layout.fillWidth: true }
+        }
+    }
+
+    // Chain validation result popup
+    Popup {
+        id: validationPopup
+        anchors.centerIn: parent
+        width: 400
+        height: 160
+        modal: true
+
+        Rectangle {
+            anchors.fill: parent
+            color: Material.dialogColor
+            radius: 8
+            border.color: chainValid ? "#4CAF50" : "#f44336"
+            border.width: 2
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 20
+                spacing: 12
+
+                Label {
+                    text: chainValid ? "Chain Validation Passed" : "Chain Validation FAILED"
+                    font.pixelSize: 18
+                    font.bold: true
+                    color: chainValid ? "#4CAF50" : "#f44336"
+                }
+
+                Label {
+                    text: validationResultText
+                    font.pixelSize: 14
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+
+                Button {
+                    text: "Close"
+                    Layout.alignment: Qt.AlignRight
+                    onClicked: validationPopup.close()
+                }
             }
         }
     }

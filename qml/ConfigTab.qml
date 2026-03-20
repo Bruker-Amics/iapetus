@@ -37,6 +37,17 @@ Rectangle {
     // --- Backend signal handlers ---
     Connections {
         target: backend
+        function onComplianceActivated(success, recoveryKey, error) {
+            if (success) {
+                recoveryKeyText.text = recoveryKey
+                recoveryKeyDialog.open()
+                root.complianceMode = true
+                root.showLoginDialog()
+            } else {
+                activationErrorLabel.text = error
+                activationErrorLabel.visible = true
+            }
+        }
         function onConfigReady(config) {
             // Populate X-MET fields
             if (config.xmet) {
@@ -495,9 +506,14 @@ Rectangle {
                             Material.background: "#1976D2"
                             Material.foreground: "#ffffff"
                             onClicked: {
-                                // In demo mode, just enable compliance and show login
-                                root.complianceMode = true
-                                root.showLoginDialog()
+                                if (root.demoMode) {
+                                    // In demo mode, just enable compliance and show login
+                                    root.complianceMode = true
+                                    root.showLoginDialog()
+                                } else {
+                                    activationErrorLabel.visible = false
+                                    activateComplianceDialog.open()
+                                }
                             }
                         }
 
@@ -649,6 +665,170 @@ Rectangle {
                                   "[2026-03-19 09:00:10] WS   << {event: state_changed, data: {state: IDLE}}\n"
                             color: Material.foreground
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // Compliance Activation Dialog
+    Popup {
+        id: activateComplianceDialog
+        anchors.centerIn: parent
+        width: 420
+        height: 340
+        modal: true
+
+        Rectangle {
+            anchors.fill: parent
+            color: Material.dialogColor
+            radius: 8
+            border.color: Material.dividerColor
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 24
+                spacing: 12
+
+                Label {
+                    text: "Activate Compliance Mode"
+                    font.pixelSize: 18
+                    font.bold: true
+                }
+
+                Label {
+                    text: "Create the initial administrator account."
+                    opacity: 0.6
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                }
+
+                TextField {
+                    id: activateUsername
+                    placeholderText: "Admin username"
+                    Layout.fillWidth: true
+                    implicitHeight: 44
+                }
+
+                TextField {
+                    id: activateDisplayName
+                    placeholderText: "Display name"
+                    Layout.fillWidth: true
+                    implicitHeight: 44
+                }
+
+                TextField {
+                    id: activatePassword
+                    placeholderText: "Password (8+ chars, upper, digit, special)"
+                    echoMode: TextInput.Password
+                    Layout.fillWidth: true
+                    implicitHeight: 44
+                }
+
+                Label {
+                    id: activationErrorLabel
+                    text: ""
+                    color: "#f44336"
+                    visible: false
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Item { Layout.fillWidth: true }
+
+                    Button {
+                        text: "Cancel"
+                        onClicked: activateComplianceDialog.close()
+                    }
+
+                    Button {
+                        text: "Activate"
+                        Material.background: "#1976D2"
+                        Material.foreground: "#ffffff"
+                        onClicked: {
+                            backend.activateCompliance(
+                                activateUsername.text,
+                                activatePassword.text,
+                                activateDisplayName.text
+                            )
+                            activateComplianceDialog.close()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Recovery Key Dialog (shown after successful activation)
+    Popup {
+        id: recoveryKeyDialog
+        anchors.centerIn: parent
+        width: 500
+        height: 260
+        modal: true
+        closePolicy: Popup.NoAutoClose
+
+        Rectangle {
+            anchors.fill: parent
+            color: Material.dialogColor
+            radius: 8
+            border.color: "#FF9800"
+            border.width: 2
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 24
+                spacing: 12
+
+                Label {
+                    text: "Save Your Recovery Key"
+                    font.pixelSize: 18
+                    font.bold: true
+                    color: "#FF9800"
+                }
+
+                Label {
+                    text: "This key can reset the admin password if locked out.\nIt will NOT be shown again. Store it securely."
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    opacity: 0.8
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 44
+                    color: Qt.darker(Material.backgroundColor, 1.2)
+                    radius: 4
+                    border.color: Material.dividerColor
+
+                    TextInput {
+                        id: recoveryKeyText
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        readOnly: true
+                        selectByMouse: true
+                        font.family: "monospace"
+                        font.pixelSize: 14
+                        color: Material.foreground
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Item { Layout.fillWidth: true }
+
+                    Button {
+                        text: "I Have Saved the Key"
+                        Material.background: "#FF9800"
+                        Material.foreground: "#ffffff"
+                        onClicked: recoveryKeyDialog.close()
                     }
                 }
             }

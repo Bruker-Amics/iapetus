@@ -48,8 +48,9 @@ DemoBackend::DemoBackend(QObject *parent)
     // Initialize demo config, metadata, spec stores
     initDemoConfig();
 
-    // Initialize demo user store
+    // Initialize demo user store and audit log
     initDemoUsers();
+    initDemoAuditEntries();
 
     // Immediately emit connected state on construction
     QTimer::singleShot(100, this, [this]() {
@@ -541,6 +542,96 @@ void DemoBackend::complianceReset(const QString &confirmation, const QString &pa
     // Reset demo users to defaults
     initDemoUsers();
     emit complianceResetComplete();
+}
+
+void DemoBackend::fetchAuditEntries(const QVariantMap &params)
+{
+    Q_UNUSED(params)
+    // Return demo audit entries (optionally filtered)
+    QString category = params.value(QStringLiteral("category")).toString();
+    QString username = params.value(QStringLiteral("username")).toString();
+    int limit = params.value(QStringLiteral("limit"), 50).toInt();
+    int offset = params.value(QStringLiteral("offset"), 0).toInt();
+
+    QVariantList filtered;
+    for (const auto &e : std::as_const(m_demoAuditEntries)) {
+        QVariantMap entry = e.toMap();
+        if (!category.isEmpty() && entry[QStringLiteral("category")] != category)
+            continue;
+        if (!username.isEmpty() && entry[QStringLiteral("username")] != username)
+            continue;
+        filtered.append(e);
+    }
+
+    int total = filtered.size();
+    QVariantList page = filtered.mid(offset, limit);
+    emit auditEntriesReady(page, total);
+}
+
+void DemoBackend::validateAuditChain(const QVariantMap &params)
+{
+    Q_UNUSED(params)
+    QVariantMap result;
+    result[QStringLiteral("chain_intact")] = true;
+    result[QStringLiteral("all_hmacs_valid")] = true;
+    result[QStringLiteral("entries_checked")] = m_demoAuditEntries.size();
+    emit auditValidationResult(result);
+}
+
+void DemoBackend::exportAuditLog(const QVariantMap &params, const QString &savePath)
+{
+    Q_UNUSED(params)
+    Q_UNUSED(savePath)
+    // Demo mode: no-op for audit export
+}
+
+void DemoBackend::fetchCurrentUser()
+{
+    emit currentUserReady(m_demoCurrentUser, m_demoCurrentRole, m_demoCurrentDisplayName);
+}
+
+void DemoBackend::activateCompliance(const QString &adminUser, const QString &adminPass,
+                                       const QString &displayName)
+{
+    Q_UNUSED(adminPass)
+    m_demoCurrentUser = adminUser;
+    m_demoCurrentRole = QStringLiteral("administrator");
+    m_demoCurrentDisplayName = displayName.isEmpty() ? adminUser : displayName;
+    emit complianceActivated(true, QStringLiteral("DEMO-RECOVERY-KEY"), QString());
+}
+
+void DemoBackend::initDemoAuditEntries()
+{
+    m_demoAuditEntries.clear();
+
+    QStringList categories = {
+        QStringLiteral("AUTH"), QStringLiteral("MEASURE"),
+        QStringLiteral("CONFIG"), QStringLiteral("SYSTEM"),
+        QStringLiteral("EXPORT")
+    };
+    QStringList events = {
+        QStringLiteral("LOGIN"), QStringLiteral("MEASUREMENT_TRIGGERED"),
+        QStringLiteral("XMET_CONFIG_CHANGED"), QStringLiteral("SERVICE_STARTED"),
+        QStringLiteral("CSV_EXPORTED"), QStringLiteral("LOGOUT"),
+        QStringLiteral("MEASUREMENT_COMPLETE"), QStringLiteral("SPEC_UPDATED"),
+        QStringLiteral("FAULT_CLEARED"), QStringLiteral("REPORT_GENERATED")
+    };
+    QStringList users = {
+        QStringLiteral("operator1"), QStringLiteral("admin"),
+        QStringLiteral("analyst1"), QStringLiteral("system")
+    };
+
+    QDateTime now = QDateTime::currentDateTimeUtc();
+    for (int i = 0; i < 50; ++i) {
+        QVariantMap entry;
+        entry[QStringLiteral("timestamp")] = now.addSecs(-i * 3600).toString(Qt::ISODate);
+        entry[QStringLiteral("sequence")] = i;
+        entry[QStringLiteral("category")] = categories.at(i % categories.size());
+        entry[QStringLiteral("event")] = events.at(i % events.size());
+        entry[QStringLiteral("username")] = users.at(i % users.size());
+        entry[QStringLiteral("detail")] = QStringLiteral("Demo audit entry #%1").arg(50 - i);
+        m_demoAuditEntries.append(entry);
+    }
 }
 
 void DemoBackend::initDemoUsers()

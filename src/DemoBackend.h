@@ -66,6 +66,14 @@ public:
     Q_INVOKABLE void adminRecovery(const QString &recoveryKey, const QString &newPassword);
     Q_INVOKABLE void complianceReset(const QString &confirmation, const QString &password);
 
+    // Audit trail methods (Phase 4)
+    Q_INVOKABLE void fetchAuditEntries(const QVariantMap &params);
+    Q_INVOKABLE void validateAuditChain(const QVariantMap &params);
+    Q_INVOKABLE void exportAuditLog(const QVariantMap &params, const QString &savePath);
+    Q_INVOKABLE void fetchCurrentUser();
+    Q_INVOKABLE void activateCompliance(const QString &adminUser, const QString &adminPass,
+                                         const QString &displayName);
+
 signals:
     // Same signals as BackendClient
     void statusUpdated(const Status &status);
@@ -109,6 +117,12 @@ signals:
     void adminRecoveryResult(bool success, const QString &error);
     void complianceResetComplete();
 
+    // Audit trail signals (Phase 4)
+    void auditEntriesReady(const QVariantList &entries, int total);
+    void auditValidationResult(const QVariantMap &result);
+    void currentUserReady(const QString &username, const QString &role, const QString &displayName);
+    void complianceActivated(bool success, const QString &recoveryKey, const QString &error);
+
 public:
     MethodListModel *methodsModel() { return &m_methodsModel; }
     HistoryListModel *historyModel() { return &m_historyModel; }
@@ -147,4 +161,13 @@ private:
     // Demo user store (in-memory)
     QVariantList m_demoUsers;
     void initDemoUsers();
+
+    // Demo audit log (in-memory)
+    QVariantList m_demoAuditEntries;
+    void initDemoAuditEntries();
+
+    // Demo compliance state
+    QString m_demoCurrentUser;
+    QString m_demoCurrentRole;
+    QString m_demoCurrentDisplayName;
 };
