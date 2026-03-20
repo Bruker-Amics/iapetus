@@ -34,6 +34,51 @@ Rectangle {
         function showDataManagementDialog() {}
     }
 
+    // --- Backend signal handlers ---
+    Connections {
+        target: backend
+        function onConfigReady(config) {
+            // Populate X-MET fields
+            if (config.xmet) {
+                xmetIp.text = config.xmet.ip || "10.0.0.1"
+                xmetPort.text = String(config.xmet.port || 8080)
+                xmetUsb.checked = config.xmet.usb_mode !== false
+            }
+            // Populate PLC fields
+            if (config.plc) {
+                plcIp.text = config.plc.ip || "192.168.1.100"
+                plcSlot.text = String(config.plc.slot || 0)
+                plcTagPrefix.text = config.plc.tag_prefix || "XMET"
+            }
+        }
+        function onConnectionTestResult(target, success, detail) {
+            if (target === "xmet") {
+                xmetStatus.color = success ? "#4CAF50" : "#f44336"
+                xmetTestLabel.text = success
+                    ? "OK: " + (detail.device_type || "") + " " + (detail.serial_number || "")
+                    : "FAIL: " + (detail.error || "Unknown error")
+            } else if (target === "plc") {
+                plcStatus.color = success ? "#4CAF50" : "#f44336"
+                plcTestLabel.text = success
+                    ? "OK: " + (detail.plc_name || "Connected")
+                    : "FAIL: " + (detail.error || "Unknown error")
+            }
+        }
+        function onConfigUpdateResult(success, error, reconnecting) {
+            if (success) {
+                configStatusLabel.text = reconnecting
+                    ? "Configuration saved. Reconnecting..."
+                    : "Configuration saved."
+                configStatusLabel.color = "#4CAF50"
+            } else {
+                configStatusLabel.text = "Error: " + error
+                configStatusLabel.color = "#f44336"
+            }
+        }
+    }
+
+    Component.onCompleted: backend.fetchConfig()
+
     ScrollView {
         anchors.fill: parent
         contentWidth: availableWidth
@@ -163,7 +208,11 @@ Rectangle {
                             implicitHeight: 44
                             Material.background: "#1976D2"
                             Material.foreground: "#ffffff"
-                            // TODO: Ping X-MET and show result
+                            onClicked: {
+                                xmetStatus.color = "#FFC107"  // Yellow = testing
+                                xmetTestLabel.text = "Testing..."
+                                backend.testXmetConnection(xmetIp.text, parseInt(xmetPort.text))
+                            }
                         }
                         Rectangle {
                             id: xmetStatus
@@ -177,6 +226,28 @@ Rectangle {
                         Label { text: "USB Mode:"; Layout.preferredWidth: 100 }
                         Switch { id: xmetUsb; checked: true }
                         Label { text: xmetUsb.checked ? "USB (direct)" : "Network"; opacity: 0.6 }
+                    }
+
+                    RowLayout {
+                        spacing: 8
+                        Label {
+                            id: xmetTestLabel
+                            text: ""
+                            opacity: 0.7
+                            Layout.fillWidth: true
+                        }
+                        Item { Layout.fillWidth: true }
+                        Button {
+                            text: "Apply"
+                            implicitHeight: 40
+                            Material.background: "#388E3C"
+                            Material.foreground: "#ffffff"
+                            onClicked: backend.updateXmetConfig({
+                                ip: xmetIp.text,
+                                port: parseInt(xmetPort.text),
+                                persist: true
+                            })
+                        }
                     }
                 }
             }
@@ -212,9 +283,14 @@ Rectangle {
                             implicitHeight: 44
                             Material.background: "#1976D2"
                             Material.foreground: "#ffffff"
-                            // TODO: Ping PLC
+                            onClicked: {
+                                plcStatus.color = "#FFC107"  // Yellow = testing
+                                plcTestLabel.text = "Testing..."
+                                backend.testPlcConnection(plcIp.text, parseInt(plcSlot.text))
+                            }
                         }
                         Rectangle {
+                            id: plcStatus
                             width: 16; height: 16; radius: 8
                             color: "#666"
                         }
@@ -224,9 +300,33 @@ Rectangle {
                         spacing: 8
                         Label { text: "Tag Prefix:"; Layout.preferredWidth: 100 }
                         TextField {
+                            id: plcTagPrefix
                             text: "XMET"
                             Layout.preferredWidth: 200
                             implicitHeight: 44
+                        }
+                    }
+
+                    RowLayout {
+                        spacing: 8
+                        Label {
+                            id: plcTestLabel
+                            text: ""
+                            opacity: 0.7
+                            Layout.fillWidth: true
+                        }
+                        Item { Layout.fillWidth: true }
+                        Button {
+                            text: "Apply"
+                            implicitHeight: 40
+                            Material.background: "#388E3C"
+                            Material.foreground: "#ffffff"
+                            onClicked: backend.updatePlcConfig({
+                                ip: plcIp.text,
+                                slot: parseInt(plcSlot.text),
+                                tag_prefix: plcTagPrefix.text,
+                                persist: true
+                            })
                         }
                     }
                 }
@@ -479,6 +579,16 @@ Rectangle {
                         onClicked: root.showDataManagementDialog()
                     }
                 }
+            }
+
+            // === Config Status ===
+            Label {
+                id: configStatusLabel
+                text: ""
+                Layout.fillWidth: true
+                Layout.margins: 16
+                font.pixelSize: 14
+                visible: text.length > 0
             }
 
             // === Message Traffic Viewer ===

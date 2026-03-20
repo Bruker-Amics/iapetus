@@ -39,6 +39,23 @@ public:
     Q_INVOKABLE void login(const QString &username, const QString &password);
     Q_INVOKABLE void logout();
 
+    // Configuration management methods (Phase 3)
+    Q_INVOKABLE void fetchConfig();
+    Q_INVOKABLE void updateXmetConfig(const QVariantMap &settings);
+    Q_INVOKABLE void updatePlcConfig(const QVariantMap &settings);
+    Q_INVOKABLE void updateMeasurementConfig(const QVariantMap &settings);
+    Q_INVOKABLE void testXmetConnection(const QString &ip, int port);
+    Q_INVOKABLE void testPlcConnection(const QString &ip, int slot);
+    Q_INVOKABLE void fetchMetadataSchema();
+    Q_INVOKABLE void updateMetadataSchema(const QVariantList &fields);
+    Q_INVOKABLE void fetchSpecification();
+    Q_INVOKABLE void updateSpecification(const QVariantMap &spec);
+    Q_INVOKABLE void fetchElementLibrary();
+    Q_INVOKABLE void updateElementLibrary(const QVariantMap &library);
+    Q_INVOKABLE void updateMeasurementMetadata(int id, const QVariantMap &metadata);
+    Q_INVOKABLE void abortMeasurement(const QString &mode = "auto");
+    Q_INVOKABLE void deleteMeasurement(int id);
+
     // Compliance / user management methods
     Q_INVOKABLE void changePassword(const QString &currentPassword, const QString &newPassword);
     Q_INVOKABLE void fetchUsers();
@@ -69,6 +86,19 @@ signals:
                      const QString &username, const QString &role,
                      const QString &displayName, bool mustChangePassword);
     void sessionExpired();
+
+    // Configuration signals (Phase 3)
+    void configReady(const QVariantMap &config);
+    void configUpdateResult(bool success, const QString &error, bool reconnecting);
+    void connectionTestResult(const QString &target, bool success, const QVariantMap &detail);
+    void metadataSchemaReady(const QVariantList &fields);
+    void metadataSchemaUpdateResult(bool success, const QString &error);
+    void specificationReady(const QVariantMap &spec);
+    void specificationUpdateResult(bool success, const QString &error);
+    void elementLibraryReady(const QVariantMap &library);
+    void elementLibraryUpdateResult(bool success, const QString &error);
+    void metadataUpdateResult(bool success, const QString &error);
+    void measurementDeleted(bool success, int id);
 
     // User management signals
     void passwordChanged(bool success, const QString &error);
@@ -106,6 +136,13 @@ private:
     HistoryListModel m_historyModel;
 
     QVariantMap m_lastMetadata;
+
+    // Demo config/metadata/spec stores (in-memory)
+    QVariantMap m_demoConfig;
+    QVariantList m_demoMetadataFields;
+    QVariantMap m_demoSpecification;
+    QVariantMap m_demoElementLibrary;
+    void initDemoConfig();
 
     // Demo user store (in-memory)
     QVariantList m_demoUsers;

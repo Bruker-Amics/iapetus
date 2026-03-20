@@ -45,6 +45,9 @@ DemoBackend::DemoBackend(QObject *parent)
     connect(&m_stateCycleTimer, &QTimer::timeout,
             this, &DemoBackend::onStateCycleTimer);
 
+    // Initialize demo config, metadata, spec stores
+    initDemoConfig();
+
     // Initialize demo user store
     initDemoUsers();
 
@@ -159,6 +162,246 @@ void DemoBackend::exportCsv(const QVariantMap &params, const QString &savePath)
     Q_UNUSED(params)
     Q_UNUSED(savePath)
     // Demo mode: no-op for CSV export
+}
+
+// --- Configuration Management (Phase 3 Demo) ---
+
+void DemoBackend::fetchConfig()
+{
+    emit configReady(m_demoConfig);
+}
+
+void DemoBackend::updateXmetConfig(const QVariantMap &settings)
+{
+    QVariantMap xmet = m_demoConfig[QStringLiteral("xmet")].toMap();
+    for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
+        if (it.key() != QStringLiteral("persist")) {
+            xmet[it.key()] = it.value();
+        }
+    }
+    m_demoConfig[QStringLiteral("xmet")] = xmet;
+    emit configUpdateResult(true, QString(), true);
+}
+
+void DemoBackend::updatePlcConfig(const QVariantMap &settings)
+{
+    QVariantMap plc = m_demoConfig[QStringLiteral("plc")].toMap();
+    for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
+        if (it.key() != QStringLiteral("persist")) {
+            plc[it.key()] = it.value();
+        }
+    }
+    m_demoConfig[QStringLiteral("plc")] = plc;
+    emit configUpdateResult(true, QString(), true);
+}
+
+void DemoBackend::updateMeasurementConfig(const QVariantMap &settings)
+{
+    QVariantMap meas = m_demoConfig[QStringLiteral("measurement")].toMap();
+    for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
+        if (it.key() != QStringLiteral("persist")) {
+            meas[it.key()] = it.value();
+        }
+    }
+    m_demoConfig[QStringLiteral("measurement")] = meas;
+    emit configUpdateResult(true, QString(), false);
+}
+
+void DemoBackend::testXmetConnection(const QString &ip, int port)
+{
+    Q_UNUSED(ip)
+    Q_UNUSED(port)
+    // Simulate a successful connection test in demo mode
+    QVariantMap detail;
+    detail[QStringLiteral("success")] = true;
+    detail[QStringLiteral("device_type")] = QStringLiteral("X-MET8000 (Demo)");
+    detail[QStringLiteral("serial_number")] = QStringLiteral("DEMO-001");
+    detail[QStringLiteral("firmware_version")] = QStringLiteral("2.1.0-demo");
+    emit connectionTestResult(QStringLiteral("xmet"), true, detail);
+}
+
+void DemoBackend::testPlcConnection(const QString &ip, int slot)
+{
+    Q_UNUSED(ip)
+    Q_UNUSED(slot)
+    // Simulate a successful PLC connection test in demo mode
+    QVariantMap detail;
+    detail[QStringLiteral("success")] = true;
+    detail[QStringLiteral("plc_name")] = QStringLiteral("CompactLogix Demo");
+    detail[QStringLiteral("program")] = QStringLiteral("XMET_Bridge");
+    emit connectionTestResult(QStringLiteral("plc"), true, detail);
+}
+
+void DemoBackend::fetchMetadataSchema()
+{
+    emit metadataSchemaReady(m_demoMetadataFields);
+}
+
+void DemoBackend::updateMetadataSchema(const QVariantList &fields)
+{
+    m_demoMetadataFields = fields;
+    emit metadataSchemaUpdateResult(true, QString());
+}
+
+void DemoBackend::fetchSpecification()
+{
+    emit specificationReady(m_demoSpecification);
+}
+
+void DemoBackend::updateSpecification(const QVariantMap &spec)
+{
+    m_demoSpecification = spec;
+    emit specificationUpdateResult(true, QString());
+}
+
+void DemoBackend::fetchElementLibrary()
+{
+    emit elementLibraryReady(m_demoElementLibrary);
+}
+
+void DemoBackend::updateElementLibrary(const QVariantMap &library)
+{
+    if (library.contains(QStringLiteral("display_order"))) {
+        m_demoElementLibrary[QStringLiteral("display_order")] = library[QStringLiteral("display_order")];
+    }
+    if (library.contains(QStringLiteral("line_library"))) {
+        m_demoElementLibrary[QStringLiteral("line_library")] = library[QStringLiteral("line_library")];
+    }
+    emit elementLibraryUpdateResult(true, QString());
+}
+
+void DemoBackend::updateMeasurementMetadata(int id, const QVariantMap &metadata)
+{
+    Q_UNUSED(id)
+    Q_UNUSED(metadata)
+    emit metadataUpdateResult(true, QString());
+}
+
+void DemoBackend::abortMeasurement(const QString &mode)
+{
+    // Stop any in-progress measurement
+    m_measurementTimer.stop();
+    m_measurementElapsed = 0;
+
+    // Return to IDLE
+    Status status;
+    status.state = QStringLiteral("IDLE");
+    status.xmetConnected = true;
+    status.plcConnected = true;
+    status.proximityOk = true;
+    status.faultCode = 0;
+    status.xmetSerial = QStringLiteral("DEMO-001");
+    status.xmetModel = QStringLiteral("X-MET8000 (Demo)");
+    status.xmetFirmware = QStringLiteral("2.1.0-demo");
+    emit statusUpdated(status);
+    emit abortComplete(mode.isEmpty() ? QStringLiteral("soft") : mode);
+}
+
+void DemoBackend::deleteMeasurement(int id)
+{
+    emit measurementDeleted(true, id);
+}
+
+void DemoBackend::initDemoConfig()
+{
+    QVariantMap xmet;
+    xmet[QStringLiteral("ip")] = QStringLiteral("10.0.0.1");
+    xmet[QStringLiteral("port")] = 8080;
+    xmet[QStringLiteral("usb_mode")] = true;
+
+    QVariantMap plc;
+    plc[QStringLiteral("ip")] = QStringLiteral("192.168.1.10");
+    plc[QStringLiteral("slot")] = 0;
+    plc[QStringLiteral("tag_prefix")] = QStringLiteral("XMET");
+
+    QVariantMap averaging;
+    averaging[QStringLiteral("enabled")] = false;
+    averaging[QStringLiteral("count")] = 3;
+
+    QVariantMap measurement;
+    measurement[QStringLiteral("default_method_id")] = 1;
+    measurement[QStringLiteral("default_duration_s")] = 10;
+    measurement[QStringLiteral("averaging")] = averaging;
+
+    m_demoConfig[QStringLiteral("xmet")] = xmet;
+    m_demoConfig[QStringLiteral("plc")] = plc;
+    m_demoConfig[QStringLiteral("measurement")] = measurement;
+
+    // Default metadata fields
+    QVariantMap sampleId;
+    sampleId[QStringLiteral("name")] = QStringLiteral("sample_id");
+    sampleId[QStringLiteral("display_name")] = QStringLiteral("Sample ID");
+    sampleId[QStringLiteral("data_type")] = QStringLiteral("text");
+    sampleId[QStringLiteral("required")] = false;
+    sampleId[QStringLiteral("auto_count")] = false;
+    sampleId[QStringLiteral("show_on_collect")] = true;
+    sampleId[QStringLiteral("show_on_live")] = true;
+
+    QVariantMap location;
+    location[QStringLiteral("name")] = QStringLiteral("location");
+    location[QStringLiteral("display_name")] = QStringLiteral("Location");
+    location[QStringLiteral("data_type")] = QStringLiteral("text");
+    location[QStringLiteral("required")] = false;
+    location[QStringLiteral("auto_count")] = false;
+    location[QStringLiteral("show_on_collect")] = true;
+    location[QStringLiteral("show_on_live")] = true;
+
+    m_demoMetadataFields = { QVariant::fromValue(sampleId), QVariant::fromValue(location) };
+
+    // Default specification
+    QVariantMap thresholds;
+    thresholds[QStringLiteral("default")] = 0.85;
+    thresholds[QStringLiteral("Alloy_LE-FP")] = 0.90;
+
+    QVariantMap feLimits;
+    feLimits[QStringLiteral("min")] = 62.0;
+    feLimits[QStringLiteral("max")] = 72.0;
+    QVariantMap crLimits;
+    crLimits[QStringLiteral("min")] = 16.0;
+    crLimits[QStringLiteral("max")] = 18.0;
+    QVariantMap niLimits;
+    niLimits[QStringLiteral("min")] = 10.0;
+    niLimits[QStringLiteral("max")] = 14.0;
+    QVariantMap moLimits;
+    moLimits[QStringLiteral("min")] = 2.0;
+    moLimits[QStringLiteral("max")] = 3.0;
+
+    QVariantMap elemLimits;
+    elemLimits[QStringLiteral("Fe")] = feLimits;
+    elemLimits[QStringLiteral("Cr")] = crLimits;
+    elemLimits[QStringLiteral("Ni")] = niLimits;
+    elemLimits[QStringLiteral("Mo")] = moLimits;
+
+    m_demoSpecification[QStringLiteral("grade_thresholds")] = thresholds;
+    m_demoSpecification[QStringLiteral("element_limits")] = elemLimits;
+
+    // Default element library
+    QVariantList displayOrder;
+    displayOrder << QStringLiteral("Fe") << QStringLiteral("Cr")
+                 << QStringLiteral("Ni") << QStringLiteral("Mo")
+                 << QStringLiteral("Mn") << QStringLiteral("Si")
+                 << QStringLiteral("Cu") << QStringLiteral("Ti");
+    m_demoElementLibrary[QStringLiteral("display_order")] = displayOrder;
+
+    QVariantMap feLines;
+    feLines[QStringLiteral("Ka")] = 6.404;
+    feLines[QStringLiteral("Kb")] = 7.058;
+    QVariantMap crLines;
+    crLines[QStringLiteral("Ka")] = 5.415;
+    crLines[QStringLiteral("Kb")] = 5.947;
+    QVariantMap niLines;
+    niLines[QStringLiteral("Ka")] = 7.478;
+    niLines[QStringLiteral("Kb")] = 8.265;
+    QVariantMap moLines;
+    moLines[QStringLiteral("Ka")] = 17.479;
+    moLines[QStringLiteral("Kb")] = 19.608;
+
+    QVariantMap lineLib;
+    lineLib[QStringLiteral("Fe")] = feLines;
+    lineLib[QStringLiteral("Cr")] = crLines;
+    lineLib[QStringLiteral("Ni")] = niLines;
+    lineLib[QStringLiteral("Mo")] = moLines;
+    m_demoElementLibrary[QStringLiteral("line_library")] = lineLib;
 }
 
 void DemoBackend::login(const QString &username, const QString &password)

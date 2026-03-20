@@ -442,6 +442,293 @@ void BackendClient::exportCsv(const QVariantMap &params, const QString &savePath
     });
 }
 
+// --- Configuration Management (Phase 3) ---
+
+void BackendClient::fetchConfig()
+{
+    auto *reply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/config"));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) {
+            reply->deleteLater();
+            return;
+        }
+        auto json = parseJsonReply(reply);
+        emit configReady(json.toVariantMap());
+    });
+}
+
+void BackendClient::updateXmetConfig(const QVariantMap &settings)
+{
+    QJsonObject body;
+    for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
+        body[it.key()] = QJsonValue::fromVariant(it.value());
+    }
+    body[QLatin1String("persist")] = true;
+
+    auto *reply = makeRequest(QStringLiteral("PUT"), QStringLiteral("/api/v1/config/xmet"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        bool success = (reply->error() == QNetworkReply::NoError);
+        auto json = parseJsonReply(reply);
+        bool reconnecting = json[QLatin1String("reconnecting")].toBool();
+        if (success) {
+            emit configUpdateResult(true, QString(), reconnecting);
+        } else {
+            emit configUpdateResult(false, json[QLatin1String("detail")].toString(
+                QStringLiteral("Failed to update X-MET config")), false);
+        }
+    });
+}
+
+void BackendClient::updatePlcConfig(const QVariantMap &settings)
+{
+    QJsonObject body;
+    for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
+        body[it.key()] = QJsonValue::fromVariant(it.value());
+    }
+    body[QLatin1String("persist")] = true;
+
+    auto *reply = makeRequest(QStringLiteral("PUT"), QStringLiteral("/api/v1/config/plc"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        bool success = (reply->error() == QNetworkReply::NoError);
+        auto json = parseJsonReply(reply);
+        bool reconnecting = json[QLatin1String("reconnecting")].toBool();
+        if (success) {
+            emit configUpdateResult(true, QString(), reconnecting);
+        } else {
+            emit configUpdateResult(false, json[QLatin1String("detail")].toString(
+                QStringLiteral("Failed to update PLC config")), false);
+        }
+    });
+}
+
+void BackendClient::updateMeasurementConfig(const QVariantMap &settings)
+{
+    QJsonObject body;
+    for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
+        body[it.key()] = QJsonValue::fromVariant(it.value());
+    }
+    body[QLatin1String("persist")] = true;
+
+    auto *reply = makeRequest(QStringLiteral("PUT"), QStringLiteral("/api/v1/config/measurement"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        bool success = (reply->error() == QNetworkReply::NoError);
+        auto json = parseJsonReply(reply);
+        if (success) {
+            emit configUpdateResult(true, QString(), false);
+        } else {
+            emit configUpdateResult(false, json[QLatin1String("detail")].toString(
+                QStringLiteral("Failed to update measurement config")), false);
+        }
+    });
+}
+
+void BackendClient::testXmetConnection(const QString &ip, int port)
+{
+    QJsonObject body;
+    body[QLatin1String("ip")] = ip;
+    body[QLatin1String("port")] = port;
+
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/config/test-xmet"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        auto json = parseJsonReply(reply);
+        bool success = json[QLatin1String("success")].toBool();
+        emit connectionTestResult(QStringLiteral("xmet"), success, json.toVariantMap());
+    });
+}
+
+void BackendClient::testPlcConnection(const QString &ip, int slot)
+{
+    QJsonObject body;
+    body[QLatin1String("ip")] = ip;
+    body[QLatin1String("slot")] = slot;
+
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/config/test-plc"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        auto json = parseJsonReply(reply);
+        bool success = json[QLatin1String("success")].toBool();
+        emit connectionTestResult(QStringLiteral("plc"), success, json.toVariantMap());
+    });
+}
+
+void BackendClient::fetchMetadataSchema()
+{
+    auto *reply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/metadata/schema"));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) {
+            reply->deleteLater();
+            return;
+        }
+        auto json = parseJsonReply(reply);
+        QJsonArray fieldsArr = json[QLatin1String("fields")].toArray();
+        emit metadataSchemaReady(fieldsArr.toVariantList());
+    });
+}
+
+void BackendClient::updateMetadataSchema(const QVariantList &fields)
+{
+    QJsonObject body;
+    body[QLatin1String("fields")] = QJsonArray::fromVariantList(fields);
+
+    auto *reply = makeRequest(QStringLiteral("PUT"), QStringLiteral("/api/v1/metadata/schema"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        bool success = (reply->error() == QNetworkReply::NoError);
+        auto json = parseJsonReply(reply);
+        if (success) {
+            emit metadataSchemaUpdateResult(true, QString());
+        } else {
+            emit metadataSchemaUpdateResult(false, json[QLatin1String("detail")].toString(
+                QStringLiteral("Failed to update metadata schema")));
+        }
+    });
+}
+
+void BackendClient::fetchSpecification()
+{
+    auto *reply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/specification"));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) {
+            reply->deleteLater();
+            return;
+        }
+        auto json = parseJsonReply(reply);
+        emit specificationReady(json.toVariantMap());
+    });
+}
+
+void BackendClient::updateSpecification(const QVariantMap &spec)
+{
+    QJsonObject body = QJsonObject::fromVariantMap(spec);
+
+    auto *reply = makeRequest(QStringLiteral("PUT"), QStringLiteral("/api/v1/specification"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        bool success = (reply->error() == QNetworkReply::NoError);
+        auto json = parseJsonReply(reply);
+        if (success) {
+            emit specificationUpdateResult(true, QString());
+        } else {
+            emit specificationUpdateResult(false, json[QLatin1String("detail")].toString(
+                QStringLiteral("Failed to update specification")));
+        }
+    });
+}
+
+void BackendClient::fetchElementLibrary()
+{
+    auto *reply = makeRequest(QStringLiteral("GET"), QStringLiteral("/api/v1/element-library"));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError) {
+            reply->deleteLater();
+            return;
+        }
+        auto json = parseJsonReply(reply);
+        emit elementLibraryReady(json.toVariantMap());
+    });
+}
+
+void BackendClient::updateElementLibrary(const QVariantMap &library)
+{
+    QJsonObject body = QJsonObject::fromVariantMap(library);
+
+    auto *reply = makeRequest(QStringLiteral("PUT"), QStringLiteral("/api/v1/element-library"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        bool success = (reply->error() == QNetworkReply::NoError);
+        auto json = parseJsonReply(reply);
+        if (success) {
+            emit elementLibraryUpdateResult(true, QString());
+        } else {
+            emit elementLibraryUpdateResult(false, json[QLatin1String("detail")].toString(
+                QStringLiteral("Failed to update element library")));
+        }
+    });
+}
+
+void BackendClient::updateMeasurementMetadata(int id, const QVariantMap &metadata)
+{
+    QJsonObject body;
+    QJsonObject metaJson;
+    for (auto it = metadata.constBegin(); it != metadata.constEnd(); ++it) {
+        metaJson[it.key()] = QJsonValue::fromVariant(it.value());
+    }
+    body[QLatin1String("metadata")] = metaJson;
+
+    auto *reply = makeRequest(QStringLiteral("PUT"),
+                              QStringLiteral("/api/v1/results/%1/metadata").arg(id),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        bool success = (reply->error() == QNetworkReply::NoError);
+        auto json = parseJsonReply(reply);
+        if (success) {
+            emit metadataUpdateResult(true, QString());
+        } else {
+            emit metadataUpdateResult(false, json[QLatin1String("detail")].toString(
+                QStringLiteral("Failed to update metadata")));
+        }
+    });
+}
+
+void BackendClient::abortMeasurement(const QString &mode)
+{
+    QJsonObject body;
+    body[QLatin1String("mode")] = mode;
+
+    auto *reply = makeRequest(QStringLiteral("POST"), QStringLiteral("/api/v1/abort"),
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        auto json = parseJsonReply(reply);
+        QString abortMode = json[QLatin1String("mode")].toString(QStringLiteral("soft"));
+        emit abortComplete(abortMode);
+    });
+}
+
+void BackendClient::deleteMeasurement(int id)
+{
+    auto *reply = makeRequest(QStringLiteral("DELETE"),
+                              QStringLiteral("/api/v1/results/%1").arg(id));
+    if (!reply) return;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply, id]() {
+        bool success = (reply->error() == QNetworkReply::NoError);
+        reply->deleteLater();
+        emit measurementDeleted(success, id);
+    });
+}
+
 // --- Authentication ---
 
 void BackendClient::login(const QString &username, const QString &password)

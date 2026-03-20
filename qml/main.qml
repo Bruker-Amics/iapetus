@@ -271,6 +271,20 @@ ApplicationWindow {
             root.currentRole = ""
             root.mustChangePassword = false
         }
+
+        // Phase 3: Specification and element library signal handlers
+        function onSpecificationReady(spec) {
+            // Populate the SpecificationSetupDialog if open
+            // The dialog reads from its own properties; push data via properties
+        }
+        function onElementLibraryReady(library) {
+            // The element library data is available for SpectrumRenderer
+            // and LineLibraryDialog to consume
+        }
+        function onMetadataSchemaReady(fields) {
+            // Update the metadata fields array from clymene schema
+            root.metadataFields = fields
+        }
     }
 
     // Top banner: Hitachi logo, application title, connection indicators
@@ -783,6 +797,27 @@ ApplicationWindow {
         id: specificationSetupDialog
         parent: Overlay.overlay
         anchors.centerIn: parent
+        onOpened: backend.fetchSpecification()
+        onApplied: {
+            // Push specification to clymene
+            backend.updateSpecification({
+                grade_thresholds: specificationSetupDialog.currentSpec
+                    ? specificationSetupDialog.currentSpec.thresholds || {}
+                    : {},
+                element_limits: specificationSetupDialog.currentSpec
+                    ? specificationSetupDialog.currentSpec.elements || {}
+                    : {}
+            })
+            // Push averaging config to clymene
+            backend.updateMeasurementConfig({
+                averaging: {
+                    enabled: specificationSetupDialog.avgMode === "local"
+                             && specificationSetupDialog.numMeasurements > 1,
+                    count: specificationSetupDialog.numMeasurements
+                },
+                persist: true
+            })
+        }
     }
 
     // Line Library & Element Order dialog
@@ -790,6 +825,28 @@ ApplicationWindow {
         id: lineLibraryDialog
         parent: Overlay.overlay
         anchors.centerIn: parent
+        onOpened: backend.fetchElementLibrary()
+        onApplied: {
+            // Build display order and line library from dialog state
+            var displayOrder = []
+            var lineLib = {}
+            for (var i = 0; i < lineLibraryDialog.elementLines.length; i++) {
+                var el = lineLibraryDialog.elementLines[i]
+                if (el.visible) {
+                    displayOrder.push(el.symbol)
+                }
+                var lines = {}
+                if (el.Ka > 0) lines["Ka"] = el.Ka
+                if (el.Kb > 0) lines["Kb"] = el.Kb
+                if (el.La > 0) lines["La"] = el.La
+                if (el.Lb > 0) lines["Lb"] = el.Lb
+                lineLib[el.symbol] = lines
+            }
+            backend.updateElementLibrary({
+                display_order: displayOrder,
+                line_library: lineLib
+            })
+        }
     }
 
     // Metadata setup dialog
@@ -797,7 +854,11 @@ ApplicationWindow {
         id: metadataSetupDialog
         parent: Overlay.overlay
         anchors.centerIn: parent
-        onApplied: root.applyMetadataConfig()
+        onOpened: backend.fetchMetadataSchema()
+        onApplied: {
+            root.applyMetadataConfig()
+            backend.updateMetadataSchema(metadataSetupDialog.metadataFields)
+        }
     }
 
     // Scanner setup dialog
