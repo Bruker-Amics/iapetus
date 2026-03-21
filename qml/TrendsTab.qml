@@ -24,16 +24,25 @@ Rectangle {
         property bool darkMode: true
     }
 
-    property var selectedElements: []
+    property var selectedElements: {
+        // Restore from saved preferences
+        var saved = config.selectedElements
+        if (saved && saved.length > 0) return saved
+        return []
+    }
 
     function getElementColor(symbol) {
         return root.elementColorMap[symbol] || "#ffffff"
     }
 
     // --- Chart display options ---
-    property bool showMinMax: true
-    property bool showPoints: false     // false = lines, true = points
-    property bool showPassFailBar: false
+    property bool showMinMax: config.trendsShowMinMax
+    property bool showPoints: config.trendsShowPoints
+    property bool showPassFailBar: config.trendsShowPassFail
+
+    onShowMinMaxChanged: config.trendsShowMinMax = showMinMax
+    onShowPointsChanged: config.trendsShowPoints = showPoints
+    onShowPassFailBarChanged: config.trendsShowPassFail = showPassFailBar
 
     // --- Trend data ---
     // { "Fe": [{x, y, sd, passFail, measurementId, methodName, gradeName, gradeMatch, tsLabel}...] }
@@ -181,6 +190,7 @@ Rectangle {
     }
 
     onSelectedElementsChanged: {
+        config.selectedElements = selectedElements
         if (root.demoMode && selectedElements.length > 0) generateDemoTrends()
         else if (!root.demoMode && selectedElements.length > 0) fetchTrendsFromBackend()
         else { trendData = {}; passFailData = []; trendChart.requestPaint() }
@@ -227,7 +237,18 @@ Rectangle {
     property string _fetchingElement: ""
     property var _elementQueue: []
 
+    // Debounce rapid fetch requests (e.g., rapid element toggling)
+    Timer {
+        id: fetchDebounceTimer
+        interval: 200
+        onTriggered: trendsTab._doFetchTrends()
+    }
+
     function fetchTrendsFromBackend() {
+        fetchDebounceTimer.restart()
+    }
+
+    function _doFetchTrends() {
         if (typeof backend === "undefined" || selectedElements.length === 0) return
         trendData = {}
         _elementQueue = selectedElements.slice()
@@ -439,6 +460,7 @@ Rectangle {
 
                     // Helper: index to pixel X
                     function ixToX(ix) {
+                        if (nPts <= 1) return lm + plotW / 2
                         return lm + (ix / (nPts - 1)) * plotW
                     }
                     // Helper: value to pixel Y
@@ -655,25 +677,32 @@ Rectangle {
                         return idx
                     }
 
+                    // Throttle repaint during hover to max ~60fps
+                    Timer {
+                        id: hoverRepaintTimer
+                        interval: 16
+                        onTriggered: trendChart.requestPaint()
+                    }
+
                     onPositionChanged: function(mouse) {
                         var idx = mouseToIndex(mouse.x)
 
                         // Update drag selection if dragging
                         if (trendsTab.isDragging && idx >= 0) {
                             trendsTab.dragEndIndex = idx
-                            trendChart.requestPaint()
+                            hoverRepaintTimer.restart()
                         }
 
                         if (idx < 0) {
                             if (trendsTab.hoveredIndex !== -1) {
                                 trendsTab.hoveredIndex = -1
-                                trendChart.requestPaint()
+                                hoverRepaintTimer.restart()
                             }
                             return
                         }
                         if (trendsTab.hoveredIndex !== idx) {
                             trendsTab.hoveredIndex = idx
-                            trendChart.requestPaint()
+                            hoverRepaintTimer.restart()
                         }
                     }
 

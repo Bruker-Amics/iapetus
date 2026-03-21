@@ -12,6 +12,7 @@
 #include <QVariantMap>
 #include <QNetworkAccessManager>
 #include <QTimer>
+#include <QElapsedTimer>
 
 #ifdef IAPETUS_HAS_WEBSOCKETS
 #include <QWebSocket>
@@ -123,6 +124,9 @@ signals:
     void cameraCaptured(const QString &imagePath, const QString &cameraId, int measurementId);
     void scannerDataReceived(const QVariantMap &fields);
 
+    // Error reporting
+    void errorOccurred(const QString &context, const QString &message);
+
     // Authentication signals
     void loginResult(bool success, const QString &error,
                      const QString &username, const QString &role,
@@ -184,6 +188,7 @@ public:
 private:
     void setupWebSocket();
     void openWebSocket();
+    void scheduleReconnect();
     void handleWebSocketEvent(const QString &eventType, const QJsonObject &data);
     QUrl buildUrl(const QString &path) const;
     QNetworkReply *makeRequest(const QString &method, const QString &path,
@@ -201,8 +206,16 @@ private:
     QWebSocket m_webSocket;
 #endif
     QTimer m_reconnectTimer;
+    int m_reconnectBackoffMs = 0;       // Current backoff interval (0 = use base)
+    static constexpr int kMaxBackoffMs = 60000; // 60 second ceiling
     bool m_connected = false;
-    QString m_authToken; // JWT for compliance mode (in-memory only)
+
+    // NOTE: m_authToken is only accessed from the main (GUI) thread.
+    // All QNetworkReply, QWebSocket, and QTimer callbacks deliver on the
+    // creator thread, so no mutex is needed.  The Q_ASSERT in makeRequest()
+    // guards this assumption.
+    QString m_authToken;
+
     Status m_lastStatus;
     MethodListModel m_methodsModel;
     HistoryListModel m_historyModel;

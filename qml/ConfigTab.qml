@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtQuick.Dialogs
 
 // ConfigTab.qml -- Configuration and troubleshooting tab.
 // Connection setup for X-MET, PLC, and Gaia. Message traffic viewer.
@@ -11,6 +12,25 @@ Rectangle {
     color: "transparent"
     width: 1024   // Designer default; overridden by parent layout at runtime
     height: 768
+
+    // Helper: append a line to the traffic log, respecting filter and max lines.
+    // Defined at configTab scope so Connections handlers can always resolve it.
+    function appendTraffic(category, text) {
+        var filter = trafficFilter.currentText
+        if (filter !== "All" && category !== filter) return
+
+        var ts = new Date().toLocaleTimeString(Qt.locale(), "HH:mm:ss.zzz")
+        var prefix = "[" + ts + "] "
+        var lines = trafficLog.text.split("\n")
+        lines.push(prefix + text)
+        if (lines.length > 500) lines = lines.slice(-500)
+        trafficLog.text = lines.join("\n")
+
+        if (autoScroll.checked) {
+            trafficLogFlick.contentY =
+                Math.max(0, trafficLogFlick.contentHeight - trafficLogFlick.height)
+        }
+    }
 
     // Designer-safe root: resolves to ApplicationWindow at runtime,
     // provides sensible defaults when opened standalone in Qt Design Studio
@@ -161,16 +181,22 @@ Rectangle {
                             Layout.preferredWidth: 80
                             implicitHeight: 44
                             inputMethodHints: Qt.ImhDigitsOnly
+                            validator: IntValidator { bottom: 1; top: 65535 }
                         }
                         Button {
-                            text: "Connect"
+                            text: root.demoMode ? "Connect (Live)" : "Reconnect"
                             implicitHeight: 44
                             Material.background: "#1976D2"
                             Material.foreground: "#ffffff"
                             onClicked: {
                                 config.backendHost = backendHost.text
                                 config.backendPort = parseInt(backendPort.text)
-                                backend.reconnect()
+                                if (root.demoMode) {
+                                    // Switch off demo mode, which triggers connect
+                                    root.demoMode = false
+                                } else {
+                                    _backendClient.reconnect()
+                                }
                             }
                         }
                         Rectangle {
@@ -184,6 +210,195 @@ Rectangle {
                               ? "Connected to " + config.backendHost + ":" + config.backendPort
                               : "Not connected"
                         opacity: 0.6
+                    }
+                }
+            }
+
+            // === Backend Process Manager ===
+            GroupBox {
+                title: "Backend Process (Development)"
+                Layout.fillWidth: true
+                Layout.margins: 16
+                visible: typeof backendProcess !== "undefined"
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 8
+
+                    RowLayout {
+                        spacing: 8
+                        Label { text: "Project Dir:"; Layout.preferredWidth: 100 }
+                        TextField {
+                            id: backendDirField
+                            text: typeof backendProcess !== "undefined" ? backendProcess.projectDir : ""
+                            Layout.fillWidth: true
+                            implicitHeight: 44
+                            placeholderText: "Path to clymene directory"
+                        }
+                    }
+
+                    RowLayout {
+                        spacing: 8
+                        Label { text: "Python:"; Layout.preferredWidth: 100 }
+                        TextField {
+                            id: pythonPathField
+                            text: typeof backendProcess !== "undefined" ? backendProcess.pythonPath : "python"
+                            Layout.preferredWidth: 200
+                            implicitHeight: 44
+                        }
+                        Label { text: "Config:"; Layout.preferredWidth: 50 }
+                        TextField {
+                            id: configFileField
+                            text: typeof backendProcess !== "undefined" ? backendProcess.configFile : "config.yaml"
+                            Layout.preferredWidth: 150
+                            implicitHeight: 44
+                        }
+                    }
+
+                    RowLayout {
+                        spacing: 8
+
+                        Button {
+                            text: (typeof backendProcess !== "undefined" && backendProcess.running)
+                                  ? "Stop Backend" : "Start Backend"
+                            implicitHeight: 44
+                            Material.background: (typeof backendProcess !== "undefined" && backendProcess.running)
+                                                 ? "#f44336" : "#4CAF50"
+                            Material.foreground: "#ffffff"
+                            onClicked: {
+                                if (typeof backendProcess === "undefined") return
+                                backendProcess.projectDir = backendDirField.text
+                                backendProcess.pythonPath = pythonPathField.text
+                                backendProcess.configFile = configFileField.text
+                                config.backendDir = backendDirField.text
+                                config.pythonPath = pythonPathField.text
+                                config.backendConfigFile = configFileField.text
+                                config.savePreferences()
+                                if (backendProcess.running) {
+                                    backendProcess.stop()
+                                } else {
+                                    backendProcess.start()
+                                }
+                            }
+                        }
+
+                        Button {
+                            text: "Restart"
+                            implicitHeight: 44
+                            enabled: typeof backendProcess !== "undefined" && backendProcess.running
+                            Material.background: "#FF9800"
+                            Material.foreground: "#ffffff"
+                            onClicked: {
+                                if (typeof backendProcess === "undefined") return
+                                backendProcess.projectDir = backendDirField.text
+                                backendProcess.pythonPath = pythonPathField.text
+                                backendProcess.configFile = configFileField.text
+                                config.backendDir = backendDirField.text
+                                config.pythonPath = pythonPathField.text
+                                config.backendConfigFile = configFileField.text
+                                config.savePreferences()
+                                backendProcess.restart()
+                            }
+                        }
+
+                        Rectangle {
+                            width: 16; height: 16; radius: 8
+                            color: (typeof backendProcess !== "undefined" && backendProcess.running)
+                                   ? "#4CAF50" : "#f44336"
+                        }
+
+                        Label {
+                            text: (typeof backendProcess !== "undefined" && backendProcess.running)
+                                  ? "Running" : "Stopped"
+                            opacity: 0.6
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Button {
+                            text: "Start + Connect"
+                            implicitHeight: 44
+                            Material.background: "#1976D2"
+                            Material.foreground: "#ffffff"
+                            enabled: typeof backendProcess !== "undefined" && !backendProcess.running
+                            onClicked: {
+                                if (typeof backendProcess === "undefined") return
+                                backendProcess.projectDir = backendDirField.text
+                                backendProcess.pythonPath = pythonPathField.text
+                                backendProcess.configFile = configFileField.text
+                                config.backendDir = backendDirField.text
+                                config.pythonPath = pythonPathField.text
+                                config.backendConfigFile = configFileField.text
+                                config.savePreferences()
+                                backendProcess.start()
+                                // Connect after a short delay for uvicorn to start
+                                connectAfterStartTimer.restart()
+                            }
+                        }
+
+                        Timer {
+                            id: connectAfterStartTimer
+                            interval: 2500
+                            onTriggered: {
+                                config.backendHost = backendHost.text
+                                config.backendPort = parseInt(backendPort.text)
+                                // Switch off demo mode: this triggers
+                                // root.onDemoModeChanged which calls
+                                // _backendClient.connectToBackend()
+                                root.demoMode = false
+                            }
+                        }
+
+                        Button {
+                            text: "Kill All"
+                            implicitHeight: 44
+                            Material.background: "#B71C1C"
+                            Material.foreground: "#ffffff"
+                            onClicked: {
+                                if (typeof backendProcess === "undefined") return
+                                backendProcess.killOrphans(
+                                    parseInt(backendPort.text) || 8100,
+                                    8080  // Jupiter default port
+                                )
+                            }
+                        }
+                    }
+
+                    // Process output log (last few lines)
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 80
+                        color: Material.theme === Material.Dark ? "#1a1a1a" : "#f5f5f5"
+                        radius: 4
+
+                        ScrollView {
+                            anchors.fill: parent
+                            anchors.margins: 4
+
+                            TextArea {
+                                id: processLog
+                                readOnly: true
+                                font.family: "monospace"
+                                font.pixelSize: 10
+                                wrapMode: Text.WordWrap
+                                color: Material.theme === Material.Dark ? "#aaaaaa" : "#333333"
+                                text: "Backend process output will appear here..."
+
+                                Connections {
+                                    target: typeof backendProcess !== "undefined" ? backendProcess : null
+                                    function onOutputReceived(text) {
+                                        // Keep last ~50 lines
+                                        var lines = processLog.text.split("\n")
+                                        lines.push(text)
+                                        if (lines.length > 50) lines = lines.slice(-50)
+                                        processLog.text = lines.join("\n")
+                                    }
+                                    function onProcessError(error) {
+                                        processLog.text += "\nERROR: " + error
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -206,6 +421,7 @@ Rectangle {
                             text: "10.0.0.1"
                             Layout.preferredWidth: 200
                             implicitHeight: 44
+                            validator: RegularExpressionValidator { regularExpression: /^(\d{1,3}\.){3}\d{1,3}$/ }
                         }
                         Label { text: "Port:"; Layout.preferredWidth: 40 }
                         TextField {
@@ -213,6 +429,7 @@ Rectangle {
                             text: "8080"
                             Layout.preferredWidth: 80
                             implicitHeight: 44
+                            validator: IntValidator { bottom: 1; top: 65535 }
                         }
                         Button {
                             text: "Test Connection"
@@ -281,6 +498,7 @@ Rectangle {
                             text: "192.168.1.100"
                             Layout.preferredWidth: 200
                             implicitHeight: 44
+                            validator: RegularExpressionValidator { regularExpression: /^(\d{1,3}\.){3}\d{1,3}$/ }
                         }
                         Label { text: "Slot:"; Layout.preferredWidth: 40 }
                         TextField {
@@ -288,6 +506,7 @@ Rectangle {
                             text: "0"
                             Layout.preferredWidth: 60
                             implicitHeight: 44
+                            validator: IntValidator { bottom: 0; top: 16 }
                         }
                         Button {
                             text: "Test Connection"
@@ -609,11 +828,62 @@ Rectangle {
 
             // === Message Traffic Viewer ===
             GroupBox {
+                id: trafficGroupBox
                 title: "Message Traffic"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.margins: 16
                 Layout.minimumHeight: 200
+
+                Connections {
+                    target: backend
+                    function onStatusUpdated(status) {
+                        configTab.appendTraffic("Backend API", "API  << state=" + status.state +
+                            " xmet=" + status.xmetConnected + " plc=" + status.plcConnected)
+                    }
+                    function onMeasurementProgress(progress) {
+                        configTab.appendTraffic("Backend API", "API  << progress " +
+                            progress.elapsedS + "s / " + progress.totalS + "s")
+                    }
+                    function onMeasurementComplete(result) {
+                        configTab.appendTraffic("Backend API", "API  << measurement_complete id=" +
+                            result.measurementId + " grade=" + result.gradeName +
+                            " pass=" + result.passFail)
+                    }
+                    function onFaultOccurred(fault) {
+                        configTab.appendTraffic("Backend API", "API  << FAULT " +
+                            fault.faultCode + ": " + fault.message)
+                    }
+                    function onLogReceived(entry) {
+                        configTab.appendTraffic("Backend API", entry.level + "  " + entry.message)
+                    }
+                    function onBackendConnected(connected) {
+                        configTab.appendTraffic("Backend API", "API  " +
+                            (connected ? "++ Connected" : "-- Disconnected"))
+                    }
+                    function onHistoryReady(results) {
+                        configTab.appendTraffic("Backend API", "API  << history (" + results.length + " results)")
+                    }
+                    function onTrendsReady(points) {
+                        configTab.appendTraffic("Backend API", "API  << trends (" + points.length + " points)")
+                    }
+                    function onErrorOccurred(context, message) {
+                        configTab.appendTraffic("Backend API", "ERR  " + context + ": " + message)
+                    }
+                    function onDiskWarning(usagePercent, totalGb, usedGb) {
+                        configTab.appendTraffic("Backend API", "WARN disk " + usagePercent + "% used")
+                    }
+                    function onProximityChanged(detected) {
+                        configTab.appendTraffic("X-MET (XAPI)", "XAPI << proximity " +
+                            (detected ? "SAMPLE" : "CLEAR"))
+                    }
+                    function onScannerDataReceived(fields) {
+                        configTab.appendTraffic("Backend API", "SCAN << " + JSON.stringify(fields))
+                    }
+                    function onCameraCaptured(imagePath, cameraId, measurementId) {
+                        configTab.appendTraffic("Backend API", "CAM  << " + cameraId + " captured")
+                    }
+                }
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -636,6 +906,24 @@ Rectangle {
                             onClicked: trafficLog.text = ""
                         }
 
+                        Button {
+                            text: "Copy"
+                            flat: true
+                            implicitHeight: 40
+                            onClicked: {
+                                trafficLog.selectAll()
+                                trafficLog.copy()
+                                trafficLog.deselect()
+                            }
+                        }
+
+                        Button {
+                            text: "Save"
+                            flat: true
+                            implicitHeight: 40
+                            onClicked: trafficSaveDialog.open()
+                        }
+
                         Item { Layout.fillWidth: true }
 
                         Switch {
@@ -645,29 +933,53 @@ Rectangle {
                         Label { text: "Auto-scroll"; opacity: 0.6 }
                     }
 
-                    // Log viewer
-                    ScrollView {
+                    // Log viewer with visible scrollbar
+                    Flickable {
+                        id: trafficLogFlick
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        contentWidth: width
+                        contentHeight: trafficLog.contentHeight
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        flickableDirection: Flickable.VerticalFlick
 
                         TextArea {
                             id: trafficLog
                             readOnly: true
+                            width: trafficLogFlick.width - trafficScrollBar.width - 4
                             font.family: "monospace"
                             font.pixelSize: 12
                             wrapMode: TextEdit.Wrap
-                            text: "[2026-03-19 09:00:01] XAPI >> GET /deviceinfo\n" +
-                                  "[2026-03-19 09:00:01] XAPI << 200 OK (X-MET8000, SN: DEMO-001)\n" +
-                                  "[2026-03-19 09:00:02] PLC  >> Read XMET.Status\n" +
-                                  "[2026-03-19 09:00:02] PLC  << XMET.Status = 1 (IDLE)\n" +
-                                  "[2026-03-19 09:00:05] API  >> GET /api/v1/status\n" +
-                                  "[2026-03-19 09:00:05] API  << 200 {state: IDLE}\n" +
-                                  "[2026-03-19 09:00:10] WS   << {event: state_changed, data: {state: IDLE}}\n"
+                            text: ""
                             color: Material.foreground
+                            background: Rectangle {
+                                color: Material.theme === Material.Dark ? "#1a1a1a" : "#f5f5f5"
+                                radius: 4
+                            }
+                        }
+
+                        ScrollBar.vertical: ScrollBar {
+                            id: trafficScrollBar
+                            policy: ScrollBar.AlwaysOn
+                            width: 12
                         }
                     }
                 }
             }
+
+        }
+    }
+
+    // FileDialog for saving traffic log (placed outside layout)
+    FileDialog {
+        id: trafficSaveDialog
+        title: "Save Message Traffic Log"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["Text files (*.txt)", "All files (*)"]
+        defaultSuffix: "txt"
+        onAccepted: {
+            config.saveTextToFile(selectedFile, trafficLog.text)
         }
     }
 

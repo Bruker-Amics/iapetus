@@ -227,7 +227,7 @@ Rectangle {
                 errorLabel.text = ""
             } else {
                 // Check for lockout in error message
-                if (error.indexOf("locked") >= 0 || error.indexOf("Locked") >= 0) {
+                if (error.toLowerCase().indexOf("locked") >= 0) {
                     loginDialog.lockoutMessage = error
                 } else {
                     errorLabel.text = error || "Login failed"

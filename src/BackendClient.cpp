@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QNetworkReply>
 #include <QUrlQuery>
+#include <QThread>
 
 BackendClient::BackendClient(Config &config, QObject *parent)
     : QObject(parent)
@@ -41,6 +42,8 @@ QNetworkReply *BackendClient::makeRequest(const QString &method, const QString &
                                            const QByteArray &body,
                                            const QVariantMap &queryParams)
 {
+    Q_ASSERT(QThread::currentThread() == thread()); // All access must be on the main thread
+
     QUrl url = buildUrl(path);
     if (!queryParams.isEmpty()) {
         url.setQuery(buildQuery(queryParams));
@@ -79,7 +82,7 @@ QUrlQuery BackendClient::buildQuery(const QVariantMap &params) const
 MeasurementResult BackendClient::parseMeasurementResult(const QJsonObject &json)
 {
     MeasurementResult result;
-    result.measurementId = json[QLatin1String("measurement_id")].toInt();
+    result.measurementId = json[QLatin1String("id")].toInt();
     result.timestamp = json[QLatin1String("timestamp")].toString();
     result.methodName = json[QLatin1String("method_name")].toString();
     result.durationS = json[QLatin1String("duration_s")].toInt();
@@ -124,14 +127,14 @@ MeasurementResult BackendClient::parseMeasurementResult(const QJsonObject &json)
     for (const auto &sp : json[QLatin1String("spectra")].toArray()) {
         QJsonObject spObj = sp.toObject();
         QVariantMap specMap;
-        specMap[QStringLiteral("conditionIndex")] = spObj[QLatin1String("condition_index")].toInt();
-        specMap[QStringLiteral("voltageKv")] = spObj[QLatin1String("voltage_kv")].toInt();
-        specMap[QStringLiteral("currentUa")] = spObj[QLatin1String("current_ua")].toInt();
-        specMap[QStringLiteral("liveTimeS")] = spObj[QLatin1String("live_time_s")].toInt();
-        specMap[QStringLiteral("slope")] = spObj[QLatin1String("slope")].toInt();
-        specMap[QStringLiteral("intercept")] = spObj[QLatin1String("intercept")].toInt();
+        specMap[QStringLiteral("conditionIndex")] = spObj[QLatin1String("measurement_id")].toInt();
+        specMap[QStringLiteral("voltageKv")] = spObj[QLatin1String("voltage_kv")].toDouble();
+        specMap[QStringLiteral("currentUa")] = spObj[QLatin1String("current_ua")].toDouble();
+        specMap[QStringLiteral("liveTimeS")] = spObj[QLatin1String("accumulation_time_s")].toDouble();
+        specMap[QStringLiteral("slope")] = spObj[QLatin1String("slope")].toDouble();
+        specMap[QStringLiteral("intercept")] = spObj[QLatin1String("intercept")].toDouble();
         QVariantList counts;
-        for (const auto &c : spObj[QLatin1String("counts")].toArray()) {
+        for (const auto &c : spObj[QLatin1String("channels")].toArray()) {
             counts.append(c.toInt());
         }
         specMap[QStringLiteral("counts")] = counts;
@@ -152,10 +155,12 @@ void BackendClient::connectToBackend()
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         if (reply->error() != QNetworkReply::NoError) {
+            emit errorOccurred(QStringLiteral("connect"),
+                               QStringLiteral("Backend health check failed: %1").arg(reply->errorString()));
             reply->deleteLater();
             m_connected = false;
             emit backendConnected(false);
-            m_reconnectTimer.start();
+            scheduleReconnect();
             return;
         }
         auto healthJson = parseJsonReply(reply);
@@ -167,23 +172,34 @@ void BackendClient::connectToBackend()
 
         connect(statusReply, &QNetworkReply::finished, this, [this, statusReply, compliance]() {
             if (statusReply->error() != QNetworkReply::NoError) {
+                emit errorOccurred(QStringLiteral("connect"),
+                                   QStringLiteral("Backend status fetch failed: %1").arg(statusReply->errorString()));
                 statusReply->deleteLater();
-                m_reconnectTimer.start();
+                scheduleReconnect();
                 return;
             }
             auto statusJson = parseJsonReply(statusReply);
 
             Status status;
             status.state = statusJson[QLatin1String("state")].toString();
-            status.xmetConnected = statusJson[QLatin1String("xmet_connected")].toBool();
             status.plcConnected = statusJson[QLatin1String("plc_connected")].toBool();
-            status.proximityOk = statusJson[QLatin1String("proximity_ok")].toBool();
-            status.faultCode = statusJson[QLatin1String("fault_code")].toInt();
-            status.faultMessage = statusJson[QLatin1String("fault_message")].toString();
-            status.xmetSerial = statusJson[QLatin1String("xmet_serial")].toString();
-            status.xmetModel = statusJson[QLatin1String("xmet_model")].toString();
-            status.xmetFirmware = statusJson[QLatin1String("xmet_firmware")].toString();
-            status.uptimeS = statusJson[QLatin1String("uptime_s")].toDouble();
+
+            // Device info is nested under "device"
+            QJsonObject device = statusJson[QLatin1String("device")].toObject();
+            status.xmetConnected = device[QLatin1String("is_connected")].toBool();
+            status.xmetSerial = device[QLatin1String("serial_number")].toString();
+            status.xmetModel = device[QLatin1String("device_type")].toString();
+            status.xmetFirmware = device[QLatin1String("software_version")].toString();
+
+            // Fault info is nested under "fault"
+            QJsonObject fault = statusJson[QLatin1String("fault")].toObject();
+            status.faultCode = fault[QLatin1String("code")].toInt();
+            status.faultMessage = fault[QLatin1String("message")].toString();
+
+            // Proximity comes from the state (IDLE with xmet connected = prox OK)
+            status.proximityOk = status.xmetConnected;
+            status.uptimeS = 0.0;
+
             status.complianceMode = compliance;
             m_lastStatus = status;
             emit statusUpdated(status);
@@ -194,8 +210,10 @@ void BackendClient::connectToBackend()
 
             connect(methodsReply, &QNetworkReply::finished, this, [this, methodsReply]() {
                 if (methodsReply->error() != QNetworkReply::NoError) {
+                    emit errorOccurred(QStringLiteral("connect"),
+                                       QStringLiteral("Method list fetch failed: %1").arg(methodsReply->errorString()));
                     methodsReply->deleteLater();
-                    m_reconnectTimer.start();
+                    scheduleReconnect();
                     return;
                 }
                 auto methodsJson = parseJsonReply(methodsReply);
@@ -212,6 +230,7 @@ void BackendClient::connectToBackend()
                 openWebSocket();
 
                 m_connected = true;
+                m_reconnectBackoffMs = 0; // Reset backoff on successful connection
                 emit backendConnected(true);
                 m_reconnectTimer.stop();
             });
@@ -293,6 +312,8 @@ void BackendClient::fetchHistory(const QVariantMap &params)
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         if (reply->error() != QNetworkReply::NoError) {
+            emit errorOccurred(QStringLiteral("history"),
+                               QStringLiteral("Failed to fetch history: %1").arg(reply->errorString()));
             reply->deleteLater();
             return;
         }
@@ -305,7 +326,7 @@ void BackendClient::fetchHistory(const QVariantMap &params)
             QJsonObject obj = item.toObject();
 
             QVariantMap resultMap;
-            resultMap[QStringLiteral("measurementId")] = obj[QLatin1String("measurement_id")].toInt();
+            resultMap[QStringLiteral("measurementId")] = obj[QLatin1String("id")].toInt();
             resultMap[QStringLiteral("timestamp")] = obj[QLatin1String("timestamp")].toString();
             resultMap[QStringLiteral("methodName")] = obj[QLatin1String("method_name")].toString();
             resultMap[QStringLiteral("gradeName")] = obj[QLatin1String("grade_name")].toString();
@@ -322,7 +343,7 @@ void BackendClient::fetchHistory(const QVariantMap &params)
             results.append(resultMap);
 
             MeasurementSummary summary;
-            summary.measurementId = obj[QLatin1String("measurement_id")].toInt();
+            summary.measurementId = obj[QLatin1String("id")].toInt();
             summary.timestamp = obj[QLatin1String("timestamp")].toString();
             summary.methodName = obj[QLatin1String("method_name")].toString();
             summary.gradeName = obj[QLatin1String("grade_name")].toString();
@@ -343,8 +364,10 @@ void BackendClient::fetchMeasurement(int id)
                               QStringLiteral("/api/v1/results/%1").arg(id));
     if (!reply) return;
 
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, id]() {
         if (reply->error() != QNetworkReply::NoError) {
+            emit errorOccurred(QStringLiteral("measurement"),
+                               QStringLiteral("Failed to fetch measurement %1: %2").arg(id).arg(reply->errorString()));
             reply->deleteLater();
             return;
         }
@@ -364,8 +387,10 @@ void BackendClient::fetchElementTrends(const QString &element, const QVariantMap
                               QByteArray(), queryParams);
     if (!reply) return;
 
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, element]() {
         if (reply->error() != QNetworkReply::NoError) {
+            emit errorOccurred(QStringLiteral("trends"),
+                               QStringLiteral("Failed to fetch trends for %1: %2").arg(element, reply->errorString()));
             reply->deleteLater();
             return;
         }
@@ -393,6 +418,8 @@ void BackendClient::fetchStatistics(const QVariantMap &params)
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         if (reply->error() != QNetworkReply::NoError) {
+            emit errorOccurred(QStringLiteral("statistics"),
+                               QStringLiteral("Failed to fetch statistics: %1").arg(reply->errorString()));
             reply->deleteLater();
             return;
         }
@@ -1302,8 +1329,8 @@ void BackendClient::onWebSocketDisconnected()
     m_connected = false;
     emit backendConnected(false);
 
-    // Start automatic reconnection
-    m_reconnectTimer.start();
+    // Start automatic reconnection with backoff
+    scheduleReconnect();
 }
 
 void BackendClient::onWebSocketTextMessage(const QString &message)
@@ -1323,6 +1350,19 @@ void BackendClient::onWebSocketTextMessage(const QString &message)
 void BackendClient::onReconnectTimer()
 {
     connectToBackend();
+}
+
+void BackendClient::scheduleReconnect()
+{
+    // Exponential backoff: base -> 2x -> 4x -> ... -> max 60s
+    int baseMs = m_config.reconnectIntervalMs();
+    if (m_reconnectBackoffMs == 0) {
+        m_reconnectBackoffMs = baseMs;
+    } else {
+        m_reconnectBackoffMs = qMin(m_reconnectBackoffMs * 2, kMaxBackoffMs);
+    }
+    m_reconnectTimer.setInterval(m_reconnectBackoffMs);
+    m_reconnectTimer.start();
 }
 
 void BackendClient::handleWebSocketEvent(const QString &eventType, const QJsonObject &data)

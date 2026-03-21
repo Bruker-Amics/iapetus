@@ -123,7 +123,18 @@ Rectangle {
         }
     }
 
+    // Debounce rapid refresh calls (e.g., filter changes in quick succession)
+    Timer {
+        id: historyRefreshDebounce
+        interval: 200
+        onTriggered: historyTab._doRefresh()
+    }
+
     function refreshFromBackend() {
+        historyRefreshDebounce.restart()
+    }
+
+    function _doRefresh() {
         if (typeof backend === "undefined") return
         var params = {}
         if (filterDialog.dateFrom.length > 0) params["since"] = filterDialog.dateFrom

@@ -218,19 +218,20 @@ Rectangle {
                     id: logYBtn
                     text: "Log Y"
                     checkable: true
-                    checked: false
+                    checked: config.spectrumLogScale
                     height: 32; font.pixelSize: 12; padding: 6
-                    onCheckedChanged: specChart.logScale = checked
+                    onCheckedChanged: { specChart.logScale = checked; config.spectrumLogScale = checked }
                 }
 
                 Button {
                     id: overlayBtn
                     text: "Lines"
                     checkable: true
-                    checked: true
+                    checked: config.spectrumShowMarkers
                     height: 32; font.pixelSize: 12; padding: 6
                     Material.background: checked ? "#7B1FA2" : "transparent"
                     Material.foreground: checked ? "#fff" : undefined
+                    onCheckedChanged: config.spectrumShowMarkers = checked
                 }
 
                 Rectangle { width: 1; height: 24; color: Material.dividerColor; anchors.verticalCenter: parent.verticalCenter }

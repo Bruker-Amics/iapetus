@@ -107,9 +107,9 @@ void SpectrumRenderer::loadElementEnergies(const QString &jsonPath)
 
 QVariantList SpectrumRenderer::markerLines(const QStringList &elements) const
 {
-    // TODO: For each requested element, look up Ka/Kb/La/Lb energies
-    //       from m_elementEnergies and return a list of marker positions:
-    //       [ { "element": "Fe", "line": "Ka", "energy": 6.404 }, ... ]
+    // For each requested element, look up Ka/Kb/La/Lb energies
+    // from m_elementEnergies and return a list of marker positions:
+    //   [ { "element": "Fe", "line": "Ka", "energy": 6.404 }, ... ]
     QVariantList markers;
     for (const QString &symbol : elements) {
         QVariant elementData = m_elementEnergies.value(symbol);

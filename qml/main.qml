@@ -15,7 +15,7 @@ ApplicationWindow {
     width: 1024
     height: 768
     title: "iapetus - Panthalassa Operator GUI"
-    property bool darkMode: true
+    property bool darkMode: config.darkMode
 
     // Purple accent: light on dark background, dark on light background
     readonly property color accentPurple: darkMode ? "#CE93D8" : "#7B1FA2"
@@ -36,9 +36,26 @@ ApplicationWindow {
     // Track current system status and compliance state
     property var currentStatus: null
     property bool testPassFail: true   // Shared test toggle (dev only)
-    property bool demoMode: (typeof isDemoMode !== "undefined") ? isDemoMode : true
+    property bool demoMode: (typeof _startInDemo !== "undefined") ? _startInDemo : true
     property bool complianceMode: false
     property bool mustChangePassword: false
+
+    // Active backend: switches between demo and real based on demoMode.
+    // All tabs and dialogs reference this property (not a context property).
+    // When demoMode toggles, Connections { target: backend } auto-rebind.
+    readonly property var backend: demoMode ? _demoBackend : _backendClient
+
+    // When switching from demo to real mode, connect the BackendClient
+    onDemoModeChanged: {
+        if (!demoMode) {
+            // Reset state for the real backend
+            currentStatus = null
+            _backendClient.connectToBackend()
+        } else {
+            // Switching to demo: reset state, demo will provide its own data
+            currentStatus = null
+        }
+    }
 
     // System state: 4-state paradigm
     // "disconnected" = backend/X-MET not found (black)
@@ -47,9 +64,9 @@ ApplicationWindow {
     // "error"        = fault state (red)
     property string systemState: "disconnected"  // derived from connection + arm + fault
     property bool systemArmed: false
-    property bool userFeedbackButtons: true  // Config toggle: when false, PLC has full control
-    property int measurementDuration: 10     // Shared duration (seconds), set by Collect tab
-    property int selectedMethodId: 1          // Shared method ID, set by Collect tab's MethodSelector
+    property bool userFeedbackButtons: config.userFeedbackButtons
+    property int measurementDuration: config.defaultDuration
+    property int selectedMethodId: config.defaultMethodId
     readonly property bool measuring: currentStatus !== null && currentStatus.state === "MEASURING"
     readonly property bool systemConnected: (typeof backend !== "undefined" && backend && backend.connected)
                                             && currentStatus !== null
@@ -73,12 +90,20 @@ ApplicationWindow {
     onSystemConnectedChanged: updateSystemState()
 
     // Shared element color assignments (accessible as root.elementColorMap across all tabs)
-    property var elementColorMap: ({})
+    property var elementColorMap: config.elementColorMap || ({})
     property string currentUser: ""
     property string currentRole: ""
 
     // On-screen keyboard setting
-    property bool onScreenKeyboardEnabled: false
+    property bool onScreenKeyboardEnabled: config.onScreenKeyboardEnabled
+
+    // Persist user preferences back to config on change
+    onDarkModeChanged: config.darkMode = darkMode
+    onUserFeedbackButtonsChanged: config.userFeedbackButtons = userFeedbackButtons
+    onMeasurementDurationChanged: config.defaultDuration = measurementDuration
+    onSelectedMethodIdChanged: config.defaultMethodId = selectedMethodId
+    onElementColorMapChanged: config.elementColorMap = elementColorMap
+    onOnScreenKeyboardEnabledChanged: config.onScreenKeyboardEnabled = onScreenKeyboardEnabled
 
     // Camera setup state (shared with LiveStatusTab/CollectTab)
     // Synced from CameraSetupDialog.cameras on Apply; defaults match dialog initial state
@@ -103,10 +128,10 @@ ApplicationWindow {
         { active: false, func: "qr", preview: false, captureMode: "automatic", fovMm: 0, scaleBarEnabled: false }
     ]
 
-    // Demo captured image paths (local files)
-    readonly property string _demoCam1: "file:///C:/Users/knapp/Downloads/Camera 1 view.png"
-    readonly property string _demoCam2: "file:///C:/Users/knapp/Downloads/Camera 2 Image.jpg"
-    readonly property string _demoCam3: "file:///C:/Users/knapp/Downloads/Camera 3 View.jpg"
+    // Demo captured image paths (empty in production; test images loaded via config)
+    readonly property string _demoCam1: ""
+    readonly property string _demoCam2: ""
+    readonly property string _demoCam3: ""
 
     // Metadata fields (shared with LiveStatusTab/CollectTab)
     property var metadataFields: [
@@ -276,6 +301,49 @@ ApplicationWindow {
         function onMetadataSchemaReady(fields) {
             root.metadataFields = fields
         }
+
+        // Error reporting from C++ backend
+        function onErrorOccurred(context, message) {
+            errorToast.show(message)
+        }
+    }
+
+    // Toast-style error notification bar (bottom-center, auto-dismiss)
+    Rectangle {
+        id: errorToast
+        z: 999
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 80
+        width: Math.min(parent.width - 40, errorToastLabel.implicitWidth + 32)
+        height: errorToastLabel.implicitHeight + 20
+        radius: 6
+        color: "#D32F2F"
+        opacity: 0
+        visible: opacity > 0
+
+        Label {
+            id: errorToastLabel
+            anchors.centerIn: parent
+            width: parent.width - 24
+            wrapMode: Text.WordWrap
+            color: "#ffffff"
+            font.pixelSize: 12
+        }
+
+        function show(msg) {
+            errorToastLabel.text = msg
+            opacity = 1.0
+            errorToastTimer.restart()
+        }
+
+        Timer {
+            id: errorToastTimer
+            interval: 6000
+            onTriggered: errorToast.opacity = 0
+        }
+
+        Behavior on opacity { NumberAnimation { duration: 300 } }
     }
 
     // Top banner: Hitachi logo, application title, connection indicators

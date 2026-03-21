@@ -20,6 +20,7 @@ endif()
 qt_add_executable(iapetus WIN32
     src/main.cpp
     src/BackendClient.cpp
+    src/BackendProcess.cpp
     src/DemoBackend.cpp
     src/Models.cpp
     src/SpectrumRenderer.cpp

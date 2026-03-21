@@ -379,6 +379,13 @@ Popup {
                         })
                     }
                     backend.updateScannerConfig({
+                        connection_type: connectionTypeCombo.currentText.toLowerCase(),
+                        device_path: devicePathField.text,
+                        baud_rate: parseInt(baudRateCombo.currentText) || 9600,
+                        prefix: prefixField.text,
+                        suffix: suffixField.text,
+                        terminator: terminatorField.text,
+                        field_delimiter: delimiterField.text,
                         field_mappings: mappings
                     })
                     applied()
